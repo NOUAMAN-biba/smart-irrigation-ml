@@ -1,0 +1,9 @@
+{
+  "best_clf": "Logistic Regression",
+  "best_clf_accuracy": 0.5264,
+  "best_reg": "Random Forest",
+  "best_reg_r2": 0.514,
+  "n_features": 38,
+  "n_train": 5600,
+  "n_test": 1400
+}

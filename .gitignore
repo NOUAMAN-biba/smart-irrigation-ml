@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+
+# Environnement & IDE
+.env
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Fichiers volumineux (>100 Mo refusés par GitHub) & modèles binaires
+data/morocco_smart_irrigation_merged.csv
+smart_irrigation/models/*.pkl

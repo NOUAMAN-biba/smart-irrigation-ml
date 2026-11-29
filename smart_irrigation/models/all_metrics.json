@@ -1,0 +1,41 @@
+{
+  "binary_classification": {
+    "Random Forest": {
+      "accuracy": 0.8321428571428572,
+      "auc": 0.8889823129251699,
+      "f1": 0.8916551406177963
+    },
+    "Gradient Boosting": {
+      "accuracy": 0.8342857142857143,
+      "auc": 0.8871809523809524,
+      "f1": 0.8931860036832413
+    },
+    "Logistic Regression": {
+      "accuracy": 0.8107142857142857,
+      "auc": 0.8986938775510204,
+      "f1": 0.8652770716827657
+    }
+  },
+  "iot_valve": {
+    "Random Forest": {
+      "accuracy": 0.9948350071736012,
+      "auc": 0.9997170474572104,
+      "f1": 0.9867452135493373
+    },
+    "XGBoost": {
+      "accuracy": 0.9954088952654232,
+      "auc": 0.9991763637682027,
+      "f1": 0.9882179675994109
+    },
+    "Logistic Reg": {
+      "accuracy": 0.8763271162123386,
+      "auc": 0.9367221432302093,
+      "f1": 0.7370347773032336
+    }
+  },
+  "hydric_regression": {
+    "MAE_mm": 0.018,
+    "R2": 1.0
+  },
+  "multiclass_note": "Dataset synthétique — Bayes Error ~55%. Classification binaire recommandée."
+}
