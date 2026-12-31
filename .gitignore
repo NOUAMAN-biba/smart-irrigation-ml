@@ -1,24 +1,51 @@
-# Python
+# Python & caches
 __pycache__/
 *.py[cod]
 *$py.class
+*.so
 *.egg-info/
-dist/
-build/
+.Python
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.cache/
+.ipynb_checkpoints/
+
+# Virtual environments
 .venv/
 venv/
 env/
+ENV/
 
-# Jupyter Notebook
-.ipynb_checkpoints/
+# Django, SQLite & runtime artifacts
+*.log
+local_settings.py
+db.sqlite3
+db.sqlite3-*
+*.sqlite
+*.sqlite3
+*.bak
+*.tmp
+*.swp
+staticfiles/
+media/
 
-# Environnement & IDE
+# Secrets & IDE
 .env
+.env.*
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
 
-# Fichiers volumineux (>100 Mo refusés par GitHub) & modèles binaires
-data/morocco_smart_irrigation_merged.csv
-smart_irrigation/models/*.pkl
+# External third-party Mendeley dataset (raw/processed excluded; attribution pending)
+01_raw_data/
+02_processed_data/
+Data/Soil Moisture, Irrigation Actuator and Weather Dat/
+
+# ML outputs: keep authorized lightweight artifacts (.joblib, reports/*.json, marrakech_eto_daily.csv)
+# Exclude legacy .pkl, backups, temporary files, and Mendeley-derived clean table pending attribution check
+*.pkl
+ml/backups/
+ml/artifacts/*_tmp.*
+ml/processed/clean_zones_1_2_4_5.csv

@@ -1,0 +1,248 @@
+{% extends "base.html" %}
+{% load static humanize %}
+
+{% block title %}Model Evaluation — Smart Irrigation{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-4">
+    <div>
+        <h1 class="h4 fw-bold mb-1">Model Evaluation</h1>
+        <p class="text-muted small mb-0">
+            Out-of-sample chronological test evaluation on Arnesano, Italy data (not validated for Marrakech).
+        </p>
+    </div>
+    {% if training_summary %}
+        <span class="badge tag-italy px-3 py-2">
+            {{ training_summary.feature_reduction.selected_feature_count }} Selected Features &middot; Test n={{ training_summary.dataset_summary.test_rows|intcomma }}
+        </span>
+    {% endif %}
+</div>
+
+{% if training_summary and best_entry %}
+<!-- Highlighted Best Model Summary -->
+<div class="card-clean p-3 p-md-4 mb-4">
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-3 gap-2">
+        <div>
+            <div class="text-muted small">Best Reduced Model ({{ training_summary.feature_reduction.selected_feature_count }} Features vs. {{ training_summary.feature_reduction.original_feature_count }} Original)</div>
+            <h2 class="h5 fw-bold mb-0">{{ best_entry.display_name }}</h2>
+        </div>
+        <span class="badge text-bg-success px-3 py-2">
+            +{{ best_entry.test_metrics.persistence_skill_pct }}% vs. Persistence Baseline
+        </span>
+    </div>
+    <div class="row g-3 text-center">
+        <div class="col-6 col-md-3">
+            <div class="p-3 rounded-3 bg-light border">
+                <div class="text-muted small">Test RMSE</div>
+                <div class="fs-5 fw-bold">{{ best_entry.test_metrics.rmse }}%</div>
+                <div class="text-muted" style="font-size: 0.72rem;">Persistence: {{ training_summary.persistence_baseline_test.rmse }}%</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="p-3 rounded-3 bg-light border">
+                <div class="text-muted small">Test MAE</div>
+                <div class="fs-5 fw-bold">{{ best_entry.test_metrics.mae }}%</div>
+                <div class="text-muted" style="font-size: 0.72rem;">Persistence: {{ training_summary.persistence_baseline_test.mae }}%</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="p-3 rounded-3 bg-light border">
+                <div class="text-muted small">Test R²</div>
+                <div class="fs-5 fw-bold">{{ best_entry.test_metrics.r2 }}</div>
+                <div class="text-muted" style="font-size: 0.72rem;">Moisture level</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="p-3 rounded-3 bg-light border">
+                <div class="text-muted small">Delta R²</div>
+                <div class="fs-5 fw-bold">{{ best_entry.test_metrics.delta_r2 }}</div>
+                <div class="text-muted" style="font-size: 0.72rem;">24h change explained</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Original (32) vs Reduced (10) Comparison Table -->
+<div class="card-clean p-3 p-md-4 mb-4">
+    <h2 class="h6 fw-semibold mb-3">Original (32-Feature) vs. Reduced (10-Feature) Models</h2>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover table-clean mb-0">
+            <thead>
+                <tr>
+                    <th>Model</th>
+                    <th>32-Feat RMSE</th>
+                    <th>10-Feat RMSE</th>
+                    <th>10-Feat MAE</th>
+                    <th>10-Feat R²</th>
+                    <th>Skill vs. Baseline</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr class="table-light">
+                    <td class="text-muted fw-semibold">Persistence Baseline</td>
+                    <td>{{ training_summary.persistence_baseline_test.rmse }}%</td>
+                    <td>{{ training_summary.persistence_baseline_test.rmse }}%</td>
+                    <td>{{ training_summary.persistence_baseline_test.mae }}%</td>
+                    <td>{{ training_summary.persistence_baseline_test.r2 }}</td>
+                    <td>0.0%</td>
+                </tr>
+                {% for row in comparison_rows %}
+                <tr class="{% if row.is_best %}table-success{% endif %}">
+                    <td>
+                        <span class="fw-semibold">{{ row.display_name }}</span>
+                        {% if row.is_best %}<span class="badge text-bg-success ms-1">Best</span>{% endif %}
+                    </td>
+                    <td class="text-muted">{{ row.rmse_32|default:"—" }}%</td>
+                    <td class="fw-semibold">{{ row.rmse_10 }}%</td>
+                    <td>{{ row.mae_10 }}%</td>
+                    <td>{{ row.r2_10 }}</td>
+                    <td class="text-success fw-semibold">+{{ row.skill_10 }}%</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- 2 Clean Charts -->
+<div class="row g-4 mb-4">
+    <div class="col-lg-6">
+        <div class="card-clean p-3 p-md-4 h-100">
+            <h2 class="h6 fw-semibold mb-3">Test RMSE: 32 Features vs. 10 Features</h2>
+            <div class="chart-box">
+                <canvas id="modelComparisonChart"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card-clean p-3 p-md-4 h-100">
+            <h2 class="h6 fw-semibold mb-3">Selected Feature Importance (Validation)</h2>
+            <div class="chart-box">
+                <canvas id="featureImportanceChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Expandable Detailed Evaluation Sections -->
+<div class="accordion accordion-clean" id="evalDetailsAccordion">
+    <div class="accordion-item mb-2">
+        <h3 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseOverfit">
+                Train vs. Test Overfitting Check (10-Feature Models)
+            </button>
+        </h3>
+        <div id="collapseOverfit" class="accordion-collapse collapse">
+            <div class="accordion-body">
+                <div class="table-responsive">
+                    <table class="table table-sm table-clean mb-0">
+                        <thead><tr><th>Model</th><th>Train RMSE</th><th>Test RMSE</th><th>Gap</th><th>Delta R²</th></tr></thead>
+                        <tbody>
+                            {% for exp in experiments %}
+                            <tr>
+                                <td class="fw-semibold">{{ exp.display_name }}</td>
+                                <td>{{ exp.train_rmse|default:"—" }}%</td>
+                                <td>{{ exp.rmse }}%</td>
+                                <td>{{ exp.overfitting_gap_rmse|default:"—" }}%</td>
+                                <td>{{ exp.delta_r2 }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="accordion-item mb-2">
+        <h3 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseAlerts">
+                Irrigation Alert Classification &amp; Confusion Matrix (Limitation Disclosure)
+            </button>
+        </h3>
+        <div id="collapseAlerts" class="accordion-collapse collapse">
+            <div class="accordion-body">
+                <p class="small text-muted mb-2">
+                    In the late-August test window, <strong>99.19% (4,397 / 4,433)</strong> of rows are below MADP (only 36 negative samples exist, all in Zone 4).
+                    Alert classification on this test window is therefore statistically unreliable; regression RMSE and Delta R² remain the primary valid benchmarks.
+                </p>
+                <div class="table-responsive">
+                    <table class="table table-sm table-clean mb-0">
+                        <thead><tr><th>Model</th><th>Precision</th><th>Recall</th><th>Specificity</th><th>Balanced Acc.</th><th>PR-AUC</th><th>TN / FP / FN / TP</th></tr></thead>
+                        <tbody>
+                            {% for exp in experiments %}
+                            <tr>
+                                <td class="fw-semibold">{{ exp.display_name }}</td>
+                                <td>{{ exp.alert_precision|default:"—" }}</td>
+                                <td>{{ exp.alert_recall|default:"—" }}</td>
+                                <td>{{ exp.alert_specificity|default:"—" }}</td>
+                                <td>{{ exp.alert_balanced_accuracy|default:"—" }}</td>
+                                <td>{{ exp.alert_pr_auc|default:"—" }}</td>
+                                <td>{% if exp.confusion_matrix %}{{ exp.confusion_matrix.tn }} / {{ exp.confusion_matrix.fp }} / {{ exp.confusion_matrix.fn }} / {{ exp.confusion_matrix.tp }}{% else %}—{% endif %}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="accordion-item mb-2">
+        <h3 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseLoso">
+                Leave-One-Sector-Out (LOSO) Cross-Sector Results
+            </button>
+        </h3>
+        <div id="collapseLoso" class="accordion-collapse collapse">
+            <div class="accordion-body">
+                <p class="small text-muted mb-2">
+                    Each zone is held out from training to test cross-crop transfer (limited by having only 4 distinct sectors).
+                </p>
+                <div class="table-responsive">
+                    <table class="table table-sm table-clean mb-0">
+                        <thead><tr><th>Held-Out Zone</th><th>Train / Test</th><th>RMSE</th><th>Pers. RMSE</th><th>Skill</th><th>Bal. Acc.</th></tr></thead>
+                        <tbody>
+                            {% for row in training_summary.loso_validation %}
+                            <tr>
+                                <td class="fw-semibold">Zone {{ row.held_out_sector }} ({{ row.crop }})</td>
+                                <td>{{ row.train_rows|intcomma }} / {{ row.test_rows|intcomma }}</td>
+                                <td>{{ row.metrics.rmse }}%</td>
+                                <td class="text-muted">{{ row.metrics.persistence_rmse }}%</td>
+                                <td class="text-success fw-semibold">+{{ row.metrics.persistence_skill_pct }}%</td>
+                                <td>{{ row.metrics.alert_balanced_accuracy|default:"—" }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="accordion-item">
+        <h3 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseSafeguards">
+                Methodology, Leakage Safeguards &amp; Geographical Limitations
+            </button>
+        </h3>
+        <div id="collapseSafeguards" class="accordion-collapse collapse">
+            <div class="accordion-body">
+                <ul class="small text-muted mb-0 ps-3">
+                    {% for sg in safeguards %}
+                    <li class="mb-1"><strong>{{ sg.title }}:</strong> {{ sg.detail }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{{ eval_charts|json_script:"eval-charts-data" }}
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="{% static 'js/evaluation_charts.js' %}"></script>
+{% endblock %}

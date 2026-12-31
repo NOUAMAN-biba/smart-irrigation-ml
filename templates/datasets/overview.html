@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% load static humanize %}
+
+{% block title %}Dataset Overview — Smart Irrigation{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-4">
+    <div>
+        <h1 class="h4 fw-bold mb-1">Dataset Overview</h1>
+        <p class="text-muted small mb-0">Two geographically separated data sources — preserved read-only and never merged.</p>
+    </div>
+    <form method="post" action="{% url 'datasets:refresh' %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-sm btn-outline-success">
+            <i class="bi bi-arrow-clockwise me-1"></i>Refresh Inspection
+        </button>
+    </form>
+</div>
+
+<!-- Source Cards (Origin, Period, Location, Size, Main Variables) -->
+<div class="row g-3 mb-4">
+    <div class="col-md-6">
+        <div class="card-clean p-3 p-md-4 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h2 class="h6 fw-bold mb-0">Dataset 1 — Field Telemetry (Mendeley)</h2>
+                <span class="badge tag-italy">Arnesano, Italy</span>
+            </div>
+            <ul class="list-unstyled small text-muted mb-0">
+                <li><strong>Location:</strong> 40.35°N, 18.08°E &middot; 5 experimental sectors (tomato, zucchini, blueberry)</li>
+                <li><strong>Period:</strong> Feb 2025 – Sep 2025 (10-min grid)</li>
+                <li><strong>Size:</strong> 35,214 clean training rows (Zones 1, 2, 4, 5) &middot; 789 valve events</li>
+                <li><strong>Main Variables:</strong> Soil moisture, EC, pH, ERA5 weather, applied water (L)</li>
+            </ul>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card-clean p-3 p-md-4 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h2 class="h6 fw-bold mb-0">Dataset 2 — Daily Meteorology (NASA POWER)</h2>
+                <span class="badge tag-morocco">Marrakech, Morocco</span>
+            </div>
+            <ul class="list-unstyled small text-muted mb-0">
+                <li><strong>Location:</strong> 31.63°N, -7.99°W (Haouz grid cell, elev. 836.9 m)</li>
+                <li><strong>Period:</strong> Jan 2018 – Dec 2025 (daily records)</li>
+                <li><strong>Size:</strong> {{ nasa.rows|intcomma }} days &middot; 0 missing values</li>
+                <li><strong>Main Variables:</strong> T2M, T2M_MAX/MIN, RH2M, rainfall, wind (2m), solar irradiance (no soil probes)</li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+<!-- Readable Charts -->
+<div class="row g-4 mb-4">
+    <div class="col-lg-6">
+        <div class="card-clean p-3 p-md-4 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h6 fw-semibold mb-0">Sector Coverage &amp; Valve Events</h2>
+                <span class="badge tag-italy">Italy</span>
+            </div>
+            <div class="chart-box">
+                <canvas id="sectorCoverageChart"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card-clean p-3 p-md-4 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h6 fw-semibold mb-0">Annual Precipitation &amp; Mean Temperature</h2>
+                <span class="badge tag-morocco">Marrakech (2018–2025)</span>
+            </div>
+            <div class="chart-box">
+                <canvas id="moroccoAnnualChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Concise Limitations Summary -->
+<div class="card-clean p-3 p-md-4 mb-4">
+    <h2 class="h6 fw-semibold mb-2">Key Data Quality &amp; Scientific Limitations</h2>
+    <ul class="small text-muted mb-0 ps-3">
+        <li><strong>Geographical Separation:</strong> Arnesano (Italy) soil models are not validated for Marrakech (Morocco), which is hotter, drier (42.5% vs 65.0% RH), and has zero soil moisture measurements in NASA POWER.</li>
+        <li><strong>Published Preprocessed Fixes:</strong> Rebuilding from <code>merged/</code> fixed EC/pH overflow codes (-32256, 76.76), Zone 5 flow rate (0.4 vs 1.1 L/min), and irregular 144-row horizons, while excluding sparse Zone 3.</li>
+    </ul>
+</div>
+
+<!-- Expandable Detailed Tables -->
+<div class="accordion accordion-clean" id="datasetDetailsAccordion">
+    <div class="accordion-item mb-2">
+        <h3 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseZones">
+                Detailed Zone Table &amp; Event Statistics (Italy)
+            </button>
+        </h3>
+        <div id="collapseZones" class="accordion-collapse collapse">
+            <div class="accordion-body">
+                <div class="table-responsive">
+                    <table class="table table-sm table-clean mb-0">
+                        <thead>
+                            <tr><th>Zone</th><th>Crop</th><th>Published Rows</th><th>Moisture (Min/Mean/Max)</th><th>EC/pH Faults</th><th>144-Row Med. Span</th><th>Flow Rate</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for s in mendeley.preprocessed_sectors %}
+                            <tr>
+                                <td class="fw-semibold">Zone {{ s.sector }}</td>
+                                <td>{{ s.crop }}</td>
+                                <td>{{ s.rows|intcomma }}</td>
+                                <td>{{ s.moisture_min }}% / {{ s.moisture_mean }}% / {{ s.moisture_max }}%</td>
+                                <td>{{ s.bad_ec_count }} EC / {{ s.bad_ph_count }} pH</td>
+                                <td>{{ s.horizon_span_median_h }}h</td>
+                                <td>{{ s.actual_flow_rate_l_min }} L/min</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="accordion-item mb-2">
+        <h3 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseNasa">
+                NASA POWER Variable Ranges &amp; 2025 Climate Gap (Morocco)
+            </button>
+        </h3>
+        <div id="collapseNasa" class="accordion-collapse collapse">
+            <div class="accordion-body">
+                <div class="table-responsive">
+                    <table class="table table-sm table-clean mb-0">
+                        <thead>
+                            <tr><th>Variable</th><th>Description</th><th>Min</th><th>Mean</th><th>Max</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for v in nasa.variable_stats %}
+                            <tr>
+                                <td class="fw-semibold">{{ v.code }}</td>
+                                <td class="small text-muted">{{ v.label }}</td>
+                                <td>{{ v.min }}</td>
+                                <td>{{ v.mean }}</td>
+                                <td>{{ v.max }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="accordion-item">
+        <h3 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseRaw">
+                Raw Source Inventory &amp; JSON Summary
+            </button>
+        </h3>
+        <div id="collapseRaw" class="accordion-collapse collapse">
+            <div class="accordion-body">
+                <div class="d-flex justify-content-end mb-2">
+                    <a href="{% url 'datasets:api_summary' %}" class="btn btn-sm btn-outline-secondary" target="_blank">Open JSON Summary</a>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm table-clean mb-0">
+                        <thead>
+                            <tr><th>Subfolder</th><th>File</th><th>Rows</th><th>Size (MB)</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for raw in mendeley.raw_inventory %}
+                            <tr>
+                                <td class="small text-muted">{{ raw.subfolder }}</td>
+                                <td class="small fw-semibold">{{ raw.file_name }}</td>
+                                <td>{{ raw.row_count|intcomma }}</td>
+                                <td>{{ raw.size_mb }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{{ charts_payload|json_script:"charts-data" }}
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="{% static 'js/dashboard_charts.js' %}"></script>
+{% endblock %}

@@ -1,0 +1,9 @@
+# Core Web Framework
+Django>=5.2,<7.0
+
+# Data & Machine Learning Stack
+pandas>=2.2.0
+numpy>=2.0.0
+scikit-learn>=1.5.0
+xgboost>=2.0.0
+joblib>=1.4.0

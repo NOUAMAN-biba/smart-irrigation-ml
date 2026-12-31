@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% load static humanize %}
+
+{% block title %}Dashboard — Smart Irrigation{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+    <h1 class="h4 fw-bold mb-1">Dashboard</h1>
+    <p class="text-muted small mb-0">System summary across soil-moisture ML forecasting (Italy) and weather-based crop planning (Morocco).</p>
+</div>
+
+<!-- 4 Key Indicators -->
+<div class="row g-3 mb-4">
+    <div class="col-sm-6 col-xl-3">
+        <div class="card-clean kpi-tile h-100 d-flex align-items-center gap-3">
+            <div class="kpi-icon kpi-icon-green"><i class="bi bi-cpu"></i></div>
+            <div>
+                <div class="text-muted small">Best Model (10 Features)</div>
+                {% if best_model %}
+                    <div class="kpi-number">RMSE {{ best_model.rmse }}%</div>
+                    <div class="small text-success fw-semibold">+{{ best_model.persistence_skill_pct }}% vs baseline</div>
+                {% else %}
+                    <div class="kpi-number fs-5">Not Trained</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="card-clean kpi-tile h-100 d-flex align-items-center gap-3">
+            <div class="kpi-icon kpi-icon-green"><i class="bi bi-moisture"></i></div>
+            <div>
+                <div class="text-muted small">Italian Field Dataset</div>
+                <div class="kpi-number">
+                    {% if training_summary %}{{ training_summary.dataset_summary.total_clean_rows|intcomma }}{% else %}{{ mendeley.preprocessed_total_rows|intcomma }}{% endif %}
+                </div>
+                <div class="small text-muted">4 clean zones &middot; Arnesano</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="card-clean kpi-tile h-100 d-flex align-items-center gap-3">
+            <div class="kpi-icon kpi-icon-terracotta"><i class="bi bi-sun"></i></div>
+            <div>
+                <div class="text-muted small">Marrakech Avg ET0</div>
+                <div class="kpi-number">{{ eto_summary.eto_overall_mean_mm_day }} <span class="fs-6 fw-normal text-muted">mm/d</span></div>
+                <div class="small text-muted">2,922 days &middot; 2018–2025</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+        <div class="card-clean kpi-tile h-100 d-flex align-items-center gap-3">
+            <div class="kpi-icon kpi-icon-slate"><i class="bi bi-droplet"></i></div>
+            <div>
+                <div class="text-muted small">Irrigation Events</div>
+                <div class="kpi-number">{{ mendeley.events_summary.total_events|intcomma }}</div>
+                <div class="small text-muted">Reconstructed valve cycles</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Direct Module Navigation -->
+<div class="row g-3 mb-4">
+    <div class="col-md-6">
+        <div class="card-clean p-3 p-md-4 h-100 d-flex flex-column justify-content-between">
+            <div>
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <h2 class="h6 fw-bold mb-0">ML Soil Moisture Forecast</h2>
+                    <span class="badge tag-italy">Arnesano, Italy</span>
+                </div>
+                <p class="small text-muted mb-3">
+                    24-hour moisture prediction using the 10-feature HistGradientBoosting model trained on Mendeley sensor telemetry.
+                </p>
+            </div>
+            <div>
+                <a href="{% url 'irrigation:index' %}#module-ml" class="btn btn-success btn-sm">Open ML Forecast</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card-clean p-3 p-md-4 h-100 d-flex flex-column justify-content-between">
+            <div>
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <h2 class="h6 fw-bold mb-0">Morocco Irrigation Planning</h2>
+                    <span class="badge tag-morocco">Marrakech / Haouz</span>
+                </div>
+                <p class="small text-muted mb-3">
+                    FAO-56 Penman-Monteith water demand estimates for olive, citrus, and annual crops from NASA POWER weather data.
+                </p>
+            </div>
+            <div>
+                <a href="{% url 'irrigation:index' %}#module-morocco" class="btn btn-outline-dark btn-sm">Open Morocco Planner</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 2 Focused Summary Charts -->
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="card-clean p-3 p-md-4 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h6 fw-semibold mb-0">Soil Moisture vs. Optimal Thresholds</h2>
+                <span class="badge tag-italy">Italy</span>
+            </div>
+            <div class="chart-box">
+                <canvas id="sectorMoistureChart"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card-clean p-3 p-md-4 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 class="h6 fw-semibold mb-0">Monthly FAO-56 ET0 vs. Rainfall</h2>
+                <span class="badge tag-morocco">Marrakech</span>
+            </div>
+            <div class="chart-box">
+                <canvas id="moroccoMonthlyChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+{{ charts_payload|json_script:"charts-data" }}
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="{% static 'js/dashboard_charts.js' %}"></script>
+{% endblock %}

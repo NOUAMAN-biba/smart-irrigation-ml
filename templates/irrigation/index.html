@@ -1,0 +1,338 @@
+{% extends "base.html" %}
+{% load humanize %}
+
+{% block title %}Irrigation Recommendations — Smart Irrigation{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+    <h1 class="h4 fw-bold mb-1">Irrigation Recommendations</h1>
+    <p class="text-muted small mb-0">Separate decision workflows for Italian sensor forecasting and Moroccan weather-based planning.</p>
+</div>
+
+<!-- Hidden POST form for Area A + Area C 10-feature inputs -->
+<form id="mlForecastForm" method="post" action="{% url 'irrigation:index' %}">
+    {% csrf_token %}
+    <input type="hidden" name="form_type" value="ml_forecast">
+    <input type="hidden" name="sector" value="{{ selected_sector.sector }}">
+    <input type="hidden" name="sample_ts" value="{{ selected_ts }}">
+</form>
+
+<!-- AREA A: ML Soil Moisture Forecast (Italy) -->
+<section class="card-clean italy-panel p-3 p-md-4 mb-4" id="module-ml">
+    <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-3">
+        <div>
+            <h2 class="h5 fw-bold mb-0">A. ML Soil Moisture Forecast</h2>
+            <span class="text-muted small">24-hour prediction from 10 sensor &amp; weather inputs</span>
+        </div>
+        <span class="badge tag-italy align-self-start align-self-sm-center">Arnesano, Italy (Experimental)</span>
+    </div>
+
+    <!-- Simple Selection Bar: Zone + Historical Observation + One Clear Button -->
+    <div class="row g-2 align-items-end mb-4">
+        <div class="col-12 col-lg-5">
+            <label class="form-label small text-muted mb-1">Field Zone</label>
+            <div class="btn-group btn-group-sm w-100" role="group" aria-label="Select zone">
+                {% for s in sectors %}
+                    <a href="?sector={{ s.sector }}" class="btn {% if s.sector == selected_sector.sector %}btn-success{% else %}btn-outline-secondary{% endif %}">
+                        Zone {{ s.sector }}
+                    </a>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="col-12 col-sm-8 col-lg-5">
+            <form method="get" action="{% url 'irrigation:index' %}">
+                <input type="hidden" name="sector" value="{{ selected_sector.sector }}">
+                <label class="form-label small text-muted mb-1">Observation ({{ selected_sector.crop }})</label>
+                <select name="sample_ts" class="form-select form-select-sm" onchange="this.form.submit()">
+                    {% for sample in historical_samples %}
+                        <option value="{{ sample.ts }}" {% if sample.ts == selected_ts %}selected{% endif %}>
+                            [{{ sample.regime_label }}] {{ sample.ts|slice:":16" }} &mdash; {{ sample.soil_moisture }}%
+                        </option>
+                    {% endfor %}
+                </select>
+            </form>
+        </div>
+
+        <div class="col-12 col-sm-4 col-lg-2">
+            <button type="submit" form="mlForecastForm" class="btn btn-success btn-sm w-100 fw-semibold">
+                <i class="bi bi-play-fill me-1"></i>Run Forecast
+            </button>
+        </div>
+    </div>
+
+    <!-- Prominent Centerpiece Decision Panel -->
+    {% if ml_prediction %}
+    <div class="decision-panel {% if ml_prediction.decision_status == 'IRRIGATE' %}decision-irrigate{% elif ml_prediction.decision_status == 'MONITOR' %}decision-monitor{% else %}decision-hold{% endif %}">
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 pb-3 mb-3 border-bottom border-secondary-subtle">
+            <div class="d-flex align-items-center gap-2">
+                {% if ml_prediction.decision_status == 'IRRIGATE' %}
+                    <i class="bi bi-droplet-fill fs-3 decision-title" aria-hidden="true"></i>
+                {% elif ml_prediction.decision_status == 'MONITOR' %}
+                    <i class="bi bi-eye-fill fs-3 decision-title" aria-hidden="true"></i>
+                {% else %}
+                    <i class="bi bi-check-circle-fill fs-3 decision-title" aria-hidden="true"></i>
+                {% endif %}
+                <div>
+                    <div class="text-uppercase text-muted fw-semibold" style="font-size: 0.72rem; letter-spacing: 0.05em;">Recommended Action</div>
+                    <div class="h3 fw-bold mb-0 decision-title">{{ ml_prediction.decision_status }}</div>
+                </div>
+            </div>
+            <div class="text-md-end">
+                <span class="badge text-bg-light border text-dark px-3 py-2">
+                    Predicted State: {{ ml_prediction.agronomic_class }}
+                </span>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-3">
+            <div class="col-4">
+                <div class="text-muted small">Current Moisture</div>
+                <div class="decision-metric-val">{{ ml_prediction.current_moisture }}%</div>
+            </div>
+            <div class="col-4">
+                <div class="text-muted small">Predicted (+24h)</div>
+                <div class="decision-metric-val">
+                    {{ ml_prediction.predicted_moisture_24h }}%
+                    <span class="fs-6 fw-normal text-muted">({{ ml_prediction.predicted_delta|floatformat:1 }}%)</span>
+                </div>
+            </div>
+            <div class="col-4">
+                <div class="text-muted small">MADP Threshold</div>
+                <div class="decision-metric-val">{{ ml_prediction.madp_threshold|floatformat:0 }}%</div>
+            </div>
+        </div>
+
+        <p class="mb-0 fw-medium">{{ ml_prediction.explanation }}</p>
+    </div>
+    {% endif %}
+</section>
+
+<!-- AREA B: Morocco Irrigation Planning (FAO-56) -->
+<section class="card-clean morocco-panel p-3 p-md-4 mb-4" id="module-morocco">
+    <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-3">
+        <div>
+            <h2 class="h5 fw-bold mb-0">B. Morocco Irrigation Planning (FAO-56)</h2>
+            <span class="text-muted small">Weather-based crop water estimate from NASA POWER data</span>
+        </div>
+        <span class="badge tag-morocco align-self-start align-self-sm-center">Marrakech / Haouz</span>
+    </div>
+
+    <form method="post" action="{% url 'irrigation:index' %}" class="row g-2 align-items-end mb-4">
+        {% csrf_token %}
+        <input type="hidden" name="form_type" value="morocco_eto">
+        <input type="hidden" name="sector" value="{{ selected_sector.sector }}">
+        <input type="hidden" name="sample_ts" value="{{ selected_ts }}">
+
+        <div class="col-12 col-sm-6 col-lg-4">
+            <label class="form-label small text-muted mb-1">Crop</label>
+            <select name="eto_crop" class="form-select form-select-sm">
+                {% for key, item in eto_crops.items %}
+                    <option value="{{ key }}" {% if key == morocco_demand.crop_key %}selected{% endif %}>{{ item.label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-6 col-sm-6 col-lg-3">
+            <label class="form-label small text-muted mb-1">Growth Stage</label>
+            <select name="eto_stage" class="form-select form-select-sm">
+                {% for skey, slabel in eto_stages.items %}
+                    <option value="{{ skey }}" {% if skey == morocco_demand.stage_key %}selected{% endif %}>{{ slabel }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-3 col-sm-4 col-lg-2">
+            <label class="form-label small text-muted mb-1">Month</label>
+            <select name="eto_month" class="form-select form-select-sm">
+                {% for m in eto_months %}
+                    <option value="{{ m.month }}" {% if m.month == morocco_demand.month %}selected{% endif %}>{{ m.label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-3 col-sm-4 col-lg-1">
+            <label class="form-label small text-muted mb-1">Eff. %</label>
+            <input type="number" step="1" min="40" max="98" name="efficiency_pct" value="{{ morocco_demand.efficiency_pct|floatformat:0 }}" class="form-control form-control-sm" required>
+        </div>
+        <div class="col-12 col-sm-4 col-lg-2">
+            <button type="submit" class="btn btn-outline-dark btn-sm w-100 fw-semibold">Estimate Need</button>
+        </div>
+    </form>
+
+    <div class="p-3 p-md-4 rounded-3 bg-light border">
+        <div class="row g-3 align-items-center">
+            <div class="col-12 col-md-5">
+                <div class="text-muted small">{{ morocco_demand.month_label }} &middot; {{ morocco_demand.crop_label }} ({{ morocco_demand.stage_label }})</div>
+                <div class="decision-metric-val mt-1" style="color: #964119;">
+                    {{ morocco_demand.gross_mm_day }} mm/day
+                </div>
+                <div class="small text-muted">
+                    Estimated Gross Requirement ({{ morocco_demand.gross_m3_ha_day }} m³/ha/day)
+                </div>
+            </div>
+            <div class="col-4 col-md-2">
+                <div class="text-muted small">Kc</div>
+                <div class="h5 fw-bold mb-0">{{ morocco_demand.kc }}</div>
+            </div>
+            <div class="col-4 col-md-2">
+                <div class="text-muted small">ET0</div>
+                <div class="h5 fw-bold mb-0">{{ morocco_demand.eto_mm_day }} <span class="fs-6 fw-normal">mm/d</span></div>
+            </div>
+            <div class="col-4 col-md-3">
+                <div class="text-muted small">Crop ETc</div>
+                <div class="h5 fw-bold mb-0">{{ morocco_demand.etc_mm_day }} <span class="fs-6 fw-normal">mm/d</span></div>
+            </div>
+        </div>
+        <div class="small text-muted mt-3 pt-2 border-top">
+            Weather-based FAO-56 estimate from NASA POWER meteorology; no local Moroccan soil moisture measurement is available.
+        </div>
+    </div>
+</section>
+
+<!-- AREA C: Advanced Details (Collapsed by Default) -->
+<section aria-label="Advanced Details">
+    <div class="accordion accordion-clean" id="advancedDetailsAccordion">
+        <div class="accordion-item mb-2">
+            <h3 class="accordion-header">
+                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseInputs">
+                    Advanced: Model Selection &amp; 10 Exact Input Features
+                </button>
+            </h3>
+            <div id="collapseInputs" class="accordion-collapse collapse">
+                <div class="accordion-body">
+                    <div class="row g-2 align-items-end mb-3">
+                        <div class="col-sm-8">
+                            <label class="form-label small text-muted mb-1">ML Model (Trained on Italy Data)</label>
+                            <select name="model_key" form="mlForecastForm" class="form-select form-select-sm">
+                                {% for m in available_models %}
+                                    <option value="{{ m.model_key }}" {% if m.model_key == selected_model_key %}selected{% endif %}>
+                                        {{ m.display_name }} (Test RMSE {{ m.test_metrics.rmse }}%)
+                                    </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-sm-4">
+                            <button type="submit" form="mlForecastForm" class="btn btn-success btn-sm w-100">
+                                Apply &amp; Run Forecast
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="row g-2">
+                        {% for f in feature_fields %}
+                        <div class="col-6 col-md-4 col-lg-3">
+                            <label class="form-label mb-0 text-muted" style="font-size: 0.74rem;">
+                                {{ f.label }} ({{ f.unit }})
+                            </label>
+                            <input
+                                type="number"
+                                step="{{ f.step }}"
+                                min="{{ f.min }}"
+                                max="{{ f.max }}"
+                                name="feat_{{ f.name }}"
+                                form="mlForecastForm"
+                                value="{{ f.value }}"
+                                class="form-control form-control-sm"
+                                {% if f.required %}required{% endif %}
+                            >
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% if ml_prediction and ml_prediction.actual_moisture_24h != None %}
+                    <div class="small text-muted mt-3">
+                        Replay Verification ({{ ml_prediction.source_timestamp }}): Actual 24h mean moisture = <strong>{{ ml_prediction.actual_moisture_24h }}%</strong> (Error: {{ ml_prediction.abs_error_vs_actual }}%).
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <div class="accordion-item mb-2">
+            <h3 class="accordion-header">
+                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseMorocco">
+                    Morocco FAO-56 Formulas, Weather Inputs &amp; Assumptions
+                </button>
+            </h3>
+            <div id="collapseMorocco" class="accordion-collapse collapse">
+                <div class="accordion-body small text-muted">
+                    <div><strong>NASA POWER Monthly Means (2018–2025, {{ morocco_demand.month_label }}):</strong> T2M {{ morocco_demand.t2m_mean }} °C, RH2M {{ morocco_demand.rh2m_mean }}%, Mean Rainfall {{ morocco_demand.avg_rain_mm_day }} mm/day.</div>
+                    <div class="mt-1"><strong>Reference Crop Coefficient:</strong> {{ morocco_demand.crop_label }} ({{ morocco_demand.stage_label }}) &rarr; Kc = {{ morocco_demand.kc }} ({{ morocco_demand.kc_source }}).</div>
+                    <div class="mt-1"><strong>Assumptions:</strong> ETc = ET0 &times; Kc; Effective Rainfall = 80% &times; Mean Rain ({{ morocco_demand.effective_rain_mm_day }} mm/day); Net = max(0, ETc &minus; Eff. Rain) = {{ morocco_demand.net_mm_day }} mm/day; Gross = Net / Efficiency ({{ morocco_demand.efficiency_pct|floatformat:0 }}%).</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="accordion-item mb-2">
+            <h3 class="accordion-header">
+                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseHistory">
+                    Recent Forecast &amp; Planning History
+                </button>
+            </h3>
+            <div id="collapseHistory" class="accordion-collapse collapse">
+                <div class="accordion-body">
+                    <div class="row g-4">
+                        <div class="col-lg-6">
+                            <div class="fw-semibold small mb-2">ML Forecasts (Italy)</div>
+                            {% if recent_ml_logs %}
+                            <div class="table-responsive">
+                                <table class="table table-sm table-clean mb-0">
+                                    <thead><tr><th>Zone</th><th>Current &rarr; 24h</th><th>Decision</th></tr></thead>
+                                    <tbody>
+                                        {% for log in recent_ml_logs %}
+                                        <tr>
+                                            <td>Z{{ log.sector }}</td>
+                                            <td class="fw-semibold">{{ log.current_moisture }}% &rarr; {{ log.predicted_moisture_24h }}%</td>
+                                            <td><span class="badge {% if log.decision_status == 'IRRIGATE' %}text-bg-danger{% elif log.decision_status == 'MONITOR' %}text-bg-info{% else %}text-bg-success{% endif %}">{{ log.decision_status }}</span></td>
+                                        </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                            {% else %}
+                                <div class="small text-muted">No ML forecasts logged yet.</div>
+                            {% endif %}
+                        </div>
+                        <div class="col-lg-6">
+                            <div class="fw-semibold small mb-2">Morocco FAO-56 Plans</div>
+                            {% if recent_morocco_logs %}
+                            <div class="table-responsive">
+                                <table class="table table-sm table-clean mb-0">
+                                    <thead><tr><th>Month</th><th>Crop (Kc)</th><th>ETc</th><th>Gross</th></tr></thead>
+                                    <tbody>
+                                        {% for log in recent_morocco_logs %}
+                                        <tr>
+                                            <td>{{ log.month_label }}</td>
+                                            <td class="text-muted">{{ log.crop_label|truncatechars:20 }} ({{ log.kc }})</td>
+                                            <td>{{ log.etc_mm_day }} mm/d</td>
+                                            <td class="fw-semibold">{{ log.gross_mm_day }} mm/d</td>
+                                        </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                            {% else %}
+                                <div class="small text-muted">No Marrakech plans logged yet.</div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="accordion-item">
+            <h3 class="accordion-header">
+                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseLimits">
+                    Scientific Scope &amp; Limitations
+                </button>
+            </h3>
+            <div id="collapseLimits" class="accordion-collapse collapse">
+                <div class="accordion-body small text-muted">
+                    <ul class="mb-0 ps-3">
+                        <li><strong>No Geographical Cross-Validation:</strong> The ML soil-moisture model was trained on Arnesano, Italy probe data and is not validated for Moroccan soils.</li>
+                        <li><strong>Decision Logic Band:</strong> Statuses use the dataset's 0–100% MADP scale with a [-1%, +3%) watch band derived from the ~1.0% test RMSE.</li>
+                        <li><strong>Weather-Only Morocco Planning:</strong> NASA POWER provides satellite meteorology only; FAO-56 outputs are planning estimates rather than sensor-validated field decisions.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

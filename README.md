@@ -1,87 +1,48 @@
-# 🌿 Système Intelligent de Recommandation d'Irrigation (Maroc)
+# Smart Irrigation Recommendation System for Moroccan Agriculture
 
-Prototype de recommandation d'irrigation intelligente basé sur le Machine Learning et l'Apprentissage par Renforcement pour estimer **quand** et **combien** irriguer une parcelle selon la culture, l'humidité du sol, l'évapotranspiration ($ET_o / ET_c$) et les prévisions météorologiques.
-
-**Contexte géographique et cultural ciblé :**
-- **Haouz** : Olivier (climat semi-aride continental)
-- **Souss-Massa** : Agrumes (climat aride méditerranéen)
-- **Gharb** : Maraîchage (climat subhumide)
+Academic Machine Learning project built with **Django**, **SQLite**, **Bootstrap 5**, **Chart.js**, **Pandas**, **NumPy**, **Scikit-learn**, and **XGBoost**.
 
 ---
 
-## 📂 Structure du projet
+## Architecture & Clear Italy / Morocco Separation
 
-```text
-projet_ML/
-├── data/
-│   ├── Irrigation_Scheduling_Dataset.csv   # Dataset principal (7 000 × 27)
-│   ├── smart_irrigation_dataset.csv        # Données capteurs IoT (17 427 × 7)
-│   └── data.csv                            # Capteurs température / humidité
-├── smart_irrigation/
-│   ├── notebooks/
-│   │   └── irrigation_recommendation.ipynb # Notebook complet (EDA, ML, RL, Maroc)
-│   ├── src/
-│   │   ├── preprocessing.py                # Prétraitement & feature engineering
-│   │   ├── models.py                       # RF, Gradient Boosting, XGBoost, LogReg, Ridge
-│   │   ├── recommendation.py               # Moteur de recommandation & économie d'eau
-│   │   └── rl_irrigation.py                # Extension RL (Q-Learning sur bilan hydrique)
-│   ├── models/                             # Métriques JSON & noms de features
-│   └── outputs/                            # Graphiques, matrices de confusion, courbes RL
-├── .gitignore
-└── README.md
+The application strictly separates two independent modules so Italian field measurements and Moroccan weather records are never artificially merged:
+
+1. **Module A — ML Experimental Module (`Arnesano, Italy` — Mendeley Dataset):**
+   - Rebuilt cleanly from `Data/.../02_processed_data/merged/dataset_zone_{1,2,4,5}.csv` onto a 10-minute grid (`35,214` rows; EC/pH overflow codes masked, Zone 5 corrected to `0.4 L/min`, sparse Zone 3 excluded).
+   - Trains and compares **Ridge Regression**, **Random Forest**, **HistGradientBoosting**, and **XGBoost** on **10 scientifically selected backward-looking features** (reduced from 32 original features via validation-only collinearity & permutation pruning) using a 24h-purged active-season chronological split.
+   - Evaluates **Train**, **Validation**, and **Test** metrics, **32-vs-10 feature comparison**, **Alert Confusion Matrix (`< MADP`)**, and **Leave-One-Sector-Out (LOSO)** cross-sector validation.
+   - Live inference in `/irrigation/` validates all **10 exact features** (loaded from real held-out test observations or edited explicitly without silently inventing defaults) and clearly states that models are **not field-validated for Marrakech**.
+
+2. **Module B — Morocco Irrigation Planning Module (`Marrakech / Haouz` — NASA POWER):**
+   - Uses `Data/POWER_Point_Daily_20180101_20251231_031d63N_007d99W_LST.csv` (`2,922` daily records, 2018–2025).
+   - Computes daily **FAO-56 Penman-Monteith Reference Evapotranspiration ($ET_0$)** and estimates crop water requirements ($ET_c = ET_0 \times K_c$), effective rainfall (80%), and net/gross irrigation demand for **Olive**, **Citrus**, **Tomato**, **Wheat**, and **Zucchini**.
+   - Explicitly distinguishes measured/reanalysis meteorological inputs from weather-based estimates (no Moroccan soil moisture sensor exists in `Data/`).
+
+---
+
+## Local Installation & Execution
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+python manage.py migrate
+python manage.py inspect_datasets
+python manage.py train_models      # builds 10-feature clean dataset, trains & compares vs 32-feature baseline
+python manage.py evaluate_models   # re-evaluates saved .joblib artifacts + LOSO without retraining
+python manage.py runserver
 ```
 
----
+### Web Pages
+- **Dashboard:** `http://127.0.0.1:8000/`
+- **Irrigation Recommendations & Planning:** `http://127.0.0.1:8000/irrigation/`
+- **Dataset Overview:** `http://127.0.0.1:8000/datasets/`
+- **Model Evaluation:** `http://127.0.0.1:8000/evaluation/`
 
-## 📊 Jeux de données utilisés
+### Run Tests
 
-- **`Irrigation_Scheduling_Dataset.csv`** *(principal)* : 7 000 observations et 27 variables couvrant le sol (`Soil_Moisture`, `Soil_Temperature`, `Soil_pH`, `Soil_EC`), la météo (`Ambient_Temperature`, `Relative_Humidity`, `Wind_Speed`, `Solar_Radiation`, `Rainfall_24h`, `Rainfall_Forecast_24h`), la culture (`Crop_Type`, `Growth_Stage`, `Crop_Coefficient`), l'évapotranspiration (`Evaporation_Demand`) et la cible `Irrigation_Action` (`No_Irrigation`, `Low`, `Medium`, `High`).
-- **`smart_irrigation_dataset.csv`** *(IoT temps réel)* : 17 427 mesures temporelles de capteurs d'humidité du sol et d'ouverture de vanne (`valve_open`).
-
----
-
-## 🤖 Approches & Résultats principaux
-
-1. **Classification multi-classe (4 niveaux : `No_Irrigation`, `Low`, `Medium`, `High`)** :
-   - Logistic Regression : **52.64 %** | XGBoost : **52.57 %** | Random Forest : **50.64 %** | Gradient Boosting : **50.36 %**.
-   - Les classes `Low` et `Medium` se chevauchent fortement dans ce dataset synthétique ; la variable créée `Hydric_Deficit_Score` est la plus discriminante.
-2. **Classification binaire (« Irriguer ? Oui / Non »)** :
-   - Gradient Boosting : **83.4 %** (AUC = 0.887, F1 = 0.893)
-   - Random Forest : **83.2 %** (AUC = 0.889, F1 = 0.892)
-   - Logistic Regression : **81.1 %** (AUC = 0.899, F1 = 0.865)
-3. **Régression du volume / besoin hydrique** :
-   - Volume recommandé (`Recommended_Volume_mm`) : Random Forest **R² = 0.514** (RMSE = 11.82 mm).
-   - Besoin hydrique net (`Net_Water_Need_mm`) : Random Forest **R² = 1.000** (MAE = 0.02 mm).
-4. **Données IoT réelles (`smart_irrigation_dataset.csv` → `valve_open`)** :
-   - Sans fuite de données (uniquement humidité du sol, lags temporels, moyenne mobile et heure) : Random Forest atteint **98.9 % d'accuracy** (AUC = **0.999**, F1 = **0.970**).
-5. **Extension Apprentissage par Renforcement (`Q-Learning` sur bilan hydrique 180 jours)** :
-   - **Haouz (Olivier)** : **38.1 %** d'économie d'eau (`7 800` vs `12 600 m³/ha`, 0 jour de stress).
-   - **Souss-Massa (Agrumes)** : **35.2 %** d'économie d'eau (`10 200` vs `15 750 m³/ha`, 0 jour de stress).
-   - **Gharb (Maraîchage)** : **39.0 %** d'économie d'eau (`9 600` vs `15 750 m³/ha`, 0 jour de stress).
-
----
-
-## 🚀 Installation et exécution
-
-```bash
-pip install pandas numpy scikit-learn xgboost matplotlib seaborn joblib jupyter
-```
-
-### Lancer le pipeline ou la démonstration
-
-```bash
-# Prétraitement
-python smart_irrigation/src/preprocessing.py
-
-# Prototype de recommandation (3 zones marocaines)
-python smart_irrigation/src/recommendation.py
-
-# Benchmark Apprentissage par Renforcement (Q-Learning)
-python smart_irrigation/src/rl_irrigation.py
-```
-
-### Lancer le notebook complet
-
-```bash
-jupyter notebook smart_irrigation/notebooks/irrigation_recommendation.ipynb
+```powershell
+python manage.py test
 ```
