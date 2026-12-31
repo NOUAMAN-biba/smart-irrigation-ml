@@ -32,7 +32,13 @@ def _clean_single_zone(sector: int, merged_dir: Path | None = None) -> pd.DataFr
     # Short-gap interpolation (<= 20 min) for soil probes
     interp_cols = [c for c in ("soil_moisture", "ph", "ec") if c in df.columns]
     df[interp_cols] = df[interp_cols].interpolate(method="time", limit=cfg.INTERPOLATION_LIMIT)
-    df.loc[df["soil_moisture"] > cfg.MOISTURE_CLIP_MAX, "soil_moisture"] = cfg.MOISTURE_CLIP_MAX
+
+    # Validate moisture fault range [0, 115] BEFORE clipping over-saturation (100, 115] to 100%
+    lo_m, hi_m = cfg.MOISTURE_VALID_RANGE
+    valid_moisture_range = df["soil_moisture"].between(lo_m, hi_m)
+    df.loc[valid_moisture_range & (df["soil_moisture"] > cfg.MOISTURE_CLIP_MAX), "soil_moisture"] = (
+        cfg.MOISTURE_CLIP_MAX
+    )
 
     # Mask EC/pH 16-bit sensor overflow codes as NaN rather than discarding valid moisture rows
     for col in ("ec", "ph"):
@@ -40,8 +46,7 @@ def _clean_single_zone(sector: int, merged_dir: Path | None = None) -> pd.DataFr
         df.loc[~df[col].between(low, high), col] = np.nan
 
     # Soil moisture fault, spike, and trailing flatline cleaning
-    lo_m, hi_m = cfg.MOISTURE_VALID_RANGE
-    cleaned = df[df["soil_moisture"].between(lo_m, hi_m)].copy()
+    cleaned = df[valid_moisture_range].copy()
     rolling_med = cleaned["soil_moisture"].rolling(window=cfg.SPIKE_WINDOW, center=True).median()
     cleaned = cleaned[~((cleaned["soil_moisture"] - rolling_med).abs() > cfg.SPIKE_THRESHOLD)]
 
@@ -66,8 +71,13 @@ def _clean_single_zone(sector: int, merged_dir: Path | None = None) -> pd.DataFr
     df["rh_mean_past_24h"] = df["weather_humidity"].rolling(144, min_periods=1).mean()
     df["rad_mean_past_24h"] = df["weather_radiation"].rolling(144, min_periods=1).mean()
 
-    df["sm_mean_past_6h"] = df["soil_moisture"].rolling(36, min_periods=1).mean()
-    df["sm_mean_past_24h"] = df["soil_moisture"].rolling(144, min_periods=1).mean()
+    # Require >=50% sensor coverage in backward moisture windows so outages do not collapse deviations to 0.0
+    df["sm_mean_past_6h"] = df["soil_moisture"].rolling(
+        cfg.PAST_6H_STEPS, min_periods=cfg.MIN_PAST_6H_SAMPLES
+    ).mean()
+    df["sm_mean_past_24h"] = df["soil_moisture"].rolling(
+        cfg.PAST_24H_STEPS, min_periods=cfg.MIN_PAST_24H_SAMPLES
+    ).mean()
     df["sm_change_past_6h"] = df["soil_moisture"] - df["sm_mean_past_6h"]
     df["sm_change_past_24h"] = df["soil_moisture"] - df["sm_mean_past_24h"]
 
@@ -89,14 +99,16 @@ def _clean_single_zone(sector: int, merged_dir: Path | None = None) -> pd.DataFr
     df["sp"] = meta["SP"]
     df["flow_rate"] = meta["actual_flow_rate_l_min"]
 
-    # True 24h grid targets (never used as features)
+    # Strict future 24h grid target (t, t+24h], excluding current observation t
     forward = pd.api.indexers.FixedForwardWindowIndexer(window_size=cfg.TARGET_HORIZON_STEPS)
-    df["target_mean_24h"] = df["soil_moisture"].rolling(
+    df["target_mean_24h"] = df["soil_moisture"].shift(-1).rolling(
         window=forward, min_periods=cfg.MIN_WINDOW_SAMPLES
     ).mean()
     df["target_delta_24h"] = df["target_mean_24h"] - df["soil_moisture"]
 
-    valid = df.loc[cleaned.index].dropna(subset=["target_mean_24h"]).copy()
+    valid = df.loc[cleaned.index].dropna(
+        subset=["target_mean_24h", "sm_change_past_24h", "sm_change_past_6h"]
+    ).copy()
     # Keep MODEL_FEATURES plus static agronomic evaluation bounds (pwp, fc, sp)
     eval_extra = [c for c in ("pwp", "fc", "sp") if c not in cfg.MODEL_FEATURES]
     keep_cols = ["sector"] + cfg.MODEL_FEATURES + eval_extra + ["target_mean_24h", "target_delta_24h"]
@@ -107,12 +119,14 @@ def _clean_single_zone(sector: int, merged_dir: Path | None = None) -> pd.DataFr
 def build_clean_training_dataset(
     output_path: Path | None = None,
     merged_dir: Path | None = None,
+    write_csv: bool = True,
 ) -> pd.DataFrame:
-    """Build and persist the clean multi-sector dataset outside Data/."""
+    """Build and optionally persist the clean multi-sector dataset outside Data/."""
     frames = [_clean_single_zone(sector, merged_dir=merged_dir) for sector in cfg.TRAINING_SECTORS]
     combined = pd.concat(frames, ignore_index=True).sort_values(["ts", "sector"]).reset_index(drop=True)
 
-    target_file = output_path or cfg.CLEAN_TRAINING_CSV
-    target_file.parent.mkdir(parents=True, exist_ok=True)
-    combined.to_csv(target_file, index=False)
+    if write_csv:
+        target_file = output_path or cfg.CLEAN_TRAINING_CSV
+        target_file.parent.mkdir(parents=True, exist_ok=True)
+        combined.to_csv(target_file, index=False)
     return combined

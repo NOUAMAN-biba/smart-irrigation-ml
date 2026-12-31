@@ -13,6 +13,7 @@ import pandas as pd
 
 from ml import config as cfg
 from ml.evaluation.metrics import map_moisture_to_agronomic_class
+from ml.ood import assess_ood
 
 # Forecast uncertainty margin derived from verified test RMSE (~1.0%)
 FORECAST_UNCERTAINTY_BELOW = 1.0
@@ -222,13 +223,26 @@ def load_historical_feature_row(sector: int, timestamp_str: str) -> tuple[dict[s
     return features, round(float(row["target_mean_24h"]), 2)
 
 
+def _is_missing_input(raw_val: Any) -> bool:
+    if raw_val is None:
+        return True
+    if isinstance(raw_val, (bool, np.bool_)):
+        return False
+    if isinstance(raw_val, str):
+        stripped = raw_val.strip().lower()
+        return stripped == "" or stripped == "nan"
+    if isinstance(raw_val, (float, np.floating)):
+        return bool(math.isnan(float(raw_val)))
+    return False
+
+
 def validate_feature_vector(
     inputs: dict[str, Any],
     expected_features: list[str],
     allow_nan_for_imputable: tuple[str, ...] = ("ec",),
 ) -> dict[str, float]:
     """Validate presence, finiteness, and physical bounds for every selected feature."""
-    missing = [col for col in expected_features if col not in inputs or inputs[col] in ("", None)]
+    missing = [col for col in expected_features if col not in inputs or _is_missing_input(inputs[col])]
     real_missing = [col for col in missing if col not in allow_nan_for_imputable]
     if real_missing:
         raise ValueError(
@@ -239,9 +253,12 @@ def validate_feature_vector(
     cleaned: dict[str, float] = {}
     for col in expected_features:
         raw_val = inputs.get(col)
-        if (raw_val in ("", None) or (isinstance(raw_val, float) and math.isnan(raw_val))) and col in allow_nan_for_imputable:
+        if _is_missing_input(raw_val) and col in allow_nan_for_imputable:
             cleaned[col] = float("nan")
             continue
+
+        if isinstance(raw_val, (bool, np.bool_)):
+            raise ValueError(f"Feature '{col}' must be numeric (got bool {raw_val!r}).")
 
         try:
             val = float(raw_val)
@@ -269,8 +286,8 @@ def predict_24h_moisture(
     source_timestamp: str | None = None,
 ) -> dict[str, Any]:
     """Predict 24-hour mean soil moisture (%) and 3-tier irrigation action."""
-    if sector not in cfg.TRAINING_SECTORS:
-        raise ValueError(f"Sector {sector} is not supported by trained models; use {cfg.TRAINING_SECTORS}.")
+    if isinstance(sector, bool) or not isinstance(sector, (int, np.integer)) or int(sector) not in cfg.TRAINING_SECTORS:
+        raise ValueError(f"Sector {sector!r} is not supported by trained models; use {cfg.TRAINING_SECTORS}.")
 
     bundle = load_model_bundle(model_key=model_key)
     if bundle is None:
@@ -278,6 +295,7 @@ def predict_24h_moisture(
 
     expected_features: list[str] = list(bundle["features"])
     cleaned = validate_feature_vector(inputs, expected_features)
+    ood_report = assess_ood(cleaned, sector=sector, expected_features=expected_features)
 
     frame = pd.DataFrame([[cleaned[col] for col in expected_features]], columns=expected_features)
     pred_delta = float(bundle["pipeline"].predict(frame)[0])
@@ -322,4 +340,6 @@ def predict_24h_moisture(
         "action_label": decision["decision_status"],
         "explanation": decision["explanation"],
         "origin_note": "Trained on Arnesano, Italy telemetry (not validated for Moroccan farms).",
+        "ood_status": ood_report["ood_status"],
+        "ood_warnings": ood_report["ood_warnings"],
     }

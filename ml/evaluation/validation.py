@@ -90,3 +90,35 @@ def purged_active_chronological_split(
     val_df = active[(active[timestamp_col] >= t_val_start) & (active[timestamp_col] <= t_val_end)].reset_index(drop=True)
     test_df = active[active[timestamp_col] >= t_test_start].reset_index(drop=True)
     return train_df, val_df, test_df
+
+
+BASELINE_SPLIT_BOUNDS = {
+    "train_end": "2025-08-15 19:10:00",
+    "val_start": "2025-08-16 19:10:00",
+    "val_end": "2025-08-22 12:20:00",
+    "test_start": "2025-08-23 12:20:00",
+    "active_cutoff": cfg.ACTIVE_SEASON_CUTOFF,
+}
+
+
+def fixed_window_chronological_split(
+    df: pd.DataFrame,
+    timestamp_col: str = "ts",
+    train_end: str = BASELINE_SPLIT_BOUNDS["train_end"],
+    val_start: str = BASELINE_SPLIT_BOUNDS["val_start"],
+    val_end: str = BASELINE_SPLIT_BOUNDS["val_end"],
+    test_start: str = BASELINE_SPLIT_BOUNDS["test_start"],
+    active_cutoff: str = cfg.ACTIVE_SEASON_CUTOFF,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Split df using fixed 24h-purged timestamp boundaries for controlled comparisons."""
+    ordered = df.copy()
+    ordered[timestamp_col] = pd.to_datetime(ordered[timestamp_col])
+    active = ordered[ordered[timestamp_col] <= pd.Timestamp(active_cutoff)].sort_values(timestamp_col)
+
+    train_df = active[active[timestamp_col] <= pd.Timestamp(train_end)].reset_index(drop=True)
+    val_df = active[
+        (active[timestamp_col] >= pd.Timestamp(val_start))
+        & (active[timestamp_col] <= pd.Timestamp(val_end))
+    ].reset_index(drop=True)
+    test_df = active[active[timestamp_col] >= pd.Timestamp(test_start)].reset_index(drop=True)
+    return train_df, val_df, test_df

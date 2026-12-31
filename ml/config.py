@@ -201,16 +201,16 @@ MODEL_FEATURES = [
 ]
 
 MODEL_FEATURE_SPECS = [
-    {"name": "soil_moisture", "label": "Current Soil Moisture", "unit": "%", "min": 0.0, "max": 100.0, "step": "0.1", "required": True},
-    {"name": "sm_change_past_24h", "label": "24h Moisture Trend", "unit": "%", "min": -100.0, "max": 100.0, "step": "0.1", "required": True},
-    {"name": "sm_change_past_6h", "label": "6h Moisture Trend", "unit": "%", "min": -100.0, "max": 100.0, "step": "0.1", "required": True},
-    {"name": "water_vol_past_24h", "label": "Past 24h Irrigation", "unit": "L", "min": 0.0, "max": 2000.0, "step": "0.1", "required": True},
-    {"name": "hours_since_last_irrigation", "label": "Hours Since Irrigation", "unit": "h", "min": 0.0, "max": 240.0, "step": "0.1", "required": True},
-    {"name": "weather_temp", "label": "Air Temperature", "unit": "°C", "min": -20.0, "max": 60.0, "step": "0.1", "required": True},
-    {"name": "weather_radiation", "label": "Solar Radiation", "unit": "W/m²", "min": 0.0, "max": 1500.0, "step": "1", "required": True},
-    {"name": "ec", "label": "Soil EC (Optional)", "unit": "µS/cm", "min": 0.0, "max": 1000.0, "step": "1", "required": False},
-    {"name": "madp", "label": "MADP Trigger Threshold", "unit": "%", "min": 0.0, "max": 100.0, "step": "0.5", "required": True},
-    {"name": "flow_rate", "label": "Emitter Flow Rate", "unit": "L/min", "min": 0.01, "max": 20.0, "step": "0.1", "required": True},
+    {"name": "soil_moisture", "label": "Current Soil Moisture", "unit": "%", "min": 0.0, "max": 100.0, "step": "0.1", "required": True, "formula": "SM(t)"},
+    {"name": "sm_change_past_24h", "label": "Current vs. 24h Mean Moisture", "unit": "%", "min": -100.0, "max": 100.0, "step": "0.1", "required": True, "formula": "SM(t) - mean(SM[t-24h, t])"},
+    {"name": "sm_change_past_6h", "label": "Current vs. 6h Mean Moisture", "unit": "%", "min": -100.0, "max": 100.0, "step": "0.1", "required": True, "formula": "SM(t) - mean(SM[t-6h, t])"},
+    {"name": "water_vol_past_24h", "label": "Past 24h Irrigation", "unit": "L", "min": 0.0, "max": 2000.0, "step": "0.1", "required": True, "formula": "sum(L[t-24h, t])"},
+    {"name": "hours_since_last_irrigation", "label": "Hours Since Irrigation", "unit": "h", "min": 0.0, "max": 240.0, "step": "0.1", "required": True, "formula": "min(240, t - t_last_irrig)"},
+    {"name": "weather_temp", "label": "Air Temperature", "unit": "°C", "min": -20.0, "max": 60.0, "step": "0.1", "required": True, "formula": "ERA5 T2m(t)"},
+    {"name": "weather_radiation", "label": "Solar Radiation", "unit": "W/m²", "min": 0.0, "max": 1500.0, "step": "1", "required": True, "formula": "ERA5 direct_radiation(t)"},
+    {"name": "ec", "label": "Soil EC (Optional)", "unit": "µS/cm", "min": 0.0, "max": 1000.0, "step": "1", "required": False, "formula": "EC(t)"},
+    {"name": "madp", "label": "MADP Trigger Threshold", "unit": "%", "min": 0.0, "max": 100.0, "step": "0.5", "required": True, "formula": "Sector MADP (%)"},
+    {"name": "flow_rate", "label": "Emitter Flow Rate", "unit": "L/min", "min": 0.01, "max": 20.0, "step": "0.1", "required": True, "formula": "Sector nominal flow (L/min)"},
 ]
 
 REFERENCE_32_REPORT_JSON = ML_REPORTS_DIR / "reference_32_features_summary.json"
@@ -225,6 +225,10 @@ SPIKE_THRESHOLD = 15.0
 FLATLINE_WINDOW = 12
 TARGET_HORIZON_STEPS = 144
 MIN_WINDOW_SAMPLES = 72
+PAST_24H_STEPS = 144
+PAST_6H_STEPS = 36
+MIN_PAST_24H_SAMPLES = 72
+MIN_PAST_6H_SAMPLES = 18
 ACTIVE_SEASON_CUTOFF = "2025-08-31 23:59:59"
 
 NASA_MISSING_SENTINEL = -999
