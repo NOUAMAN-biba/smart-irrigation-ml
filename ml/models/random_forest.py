@@ -1,6 +1,6 @@
 """Random Forest regression pipeline builder."""
 
-from typing import Any
+from typing import Any, Sequence
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.pipeline import Pipeline
 
@@ -9,7 +9,10 @@ from ml.models.base import ModelSpec
 from ml.preprocessing.pipeline import build_numeric_preprocessor
 
 
-def build_random_forest_pipeline(params: dict[str, Any] | None = None) -> Pipeline:
+def build_random_forest_pipeline(
+    params: dict[str, Any] | None = None,
+    feature_columns: Sequence[str] | None = None,
+) -> Pipeline:
     """Return an unfitted Random Forest regression pipeline."""
     cfg_params = {
         "n_estimators": 150,
@@ -21,9 +24,10 @@ def build_random_forest_pipeline(params: dict[str, Any] | None = None) -> Pipeli
     }
     if params:
         cfg_params.update(params)
+    cols = list(feature_columns or cfg.MODEL_FEATURES)
     return Pipeline(
         steps=[
-            ("preprocessor", build_numeric_preprocessor(feature_columns=cfg.MODEL_FEATURES, scale_features=False)),
+            ("preprocessor", build_numeric_preprocessor(feature_columns=cols, scale_features=False)),
             ("regressor", RandomForestRegressor(**cfg_params)),
         ]
     )

@@ -1,6 +1,6 @@
 """Linear & regularized regression baseline builders."""
 
-from typing import Any
+from typing import Any, Sequence
 from sklearn.linear_model import Ridge
 from sklearn.pipeline import Pipeline
 
@@ -9,14 +9,18 @@ from ml.models.base import ModelSpec
 from ml.preprocessing.pipeline import build_numeric_preprocessor
 
 
-def build_ridge_pipeline(params: dict[str, Any] | None = None) -> Pipeline:
+def build_ridge_pipeline(
+    params: dict[str, Any] | None = None,
+    feature_columns: Sequence[str] | None = None,
+) -> Pipeline:
     """Return an unfitted StandardScaler + Ridge regression pipeline."""
     cfg_params = {"alpha": 10.0}
     if params:
         cfg_params.update(params)
+    cols = list(feature_columns or cfg.MODEL_FEATURES)
     return Pipeline(
         steps=[
-            ("preprocessor", build_numeric_preprocessor(feature_columns=cfg.MODEL_FEATURES, scale_features=True)),
+            ("preprocessor", build_numeric_preprocessor(feature_columns=cols, scale_features=True)),
             ("regressor", Ridge(**cfg_params)),
         ]
     )

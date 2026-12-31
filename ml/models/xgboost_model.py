@@ -1,6 +1,6 @@
 """XGBoost regression pipeline builder."""
 
-from typing import Any
+from typing import Any, Sequence
 from sklearn.pipeline import Pipeline
 from xgboost import XGBRegressor
 
@@ -9,7 +9,10 @@ from ml.models.base import ModelSpec
 from ml.preprocessing.pipeline import build_numeric_preprocessor
 
 
-def build_xgboost_pipeline(params: dict[str, Any] | None = None) -> Pipeline:
+def build_xgboost_pipeline(
+    params: dict[str, Any] | None = None,
+    feature_columns: Sequence[str] | None = None,
+) -> Pipeline:
     """Return an unfitted XGBRegressor pipeline."""
     cfg_params = {
         "n_estimators": 200,
@@ -22,9 +25,10 @@ def build_xgboost_pipeline(params: dict[str, Any] | None = None) -> Pipeline:
     }
     if params:
         cfg_params.update(params)
+    cols = list(feature_columns or cfg.MODEL_FEATURES)
     return Pipeline(
         steps=[
-            ("preprocessor", build_numeric_preprocessor(feature_columns=cfg.MODEL_FEATURES, scale_features=False)),
+            ("preprocessor", build_numeric_preprocessor(feature_columns=cols, scale_features=False)),
             ("regressor", XGBRegressor(**cfg_params)),
         ]
     )
