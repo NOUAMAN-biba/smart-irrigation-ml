@@ -56,7 +56,7 @@ Toutes les variables dynamiques sont strictement rétrospectives ($\le t$) afin 
 
 ## 3. Étude d'ablation (`MADP` & `flow_rate`) et vérification des hyperparamètres
 
-L'expérience complète a été exécutée sans écraser les modèles de production dans `ml/ablation.py` → [`ml/reports/ablation_and_validation.json`](file:///C:/Users/Nouaman/Documents/M1/ML/Système%20intelligent%20de%20recommandation%20d'irrigation/ml/reports/ablation_and_validation.json).
+L'expérience complète a été exécutée sans écraser les modèles de production dans `ml/ablation.py` → [`ml/reports/ablation_and_validation.json`](../ml/reports/ablation_and_validation.json).
 
 ### Les 4 configurations testées sur les données Phase A (mêmes splits fixes)
 1. **`full_10f` (`10` features) :** les 10 variables avec `madp` et `flow_rate`.
@@ -143,8 +143,8 @@ L'expérience complète a été exécutée sans écraser les modèles de product
 ## 6. Contrôles hors distribution (OOD — `ml/ood.py`)
 
 ### Principe et provenance stricte sans fuite
-- Le module [`ml/ood.py`](file:///C:/Users/Nouaman/Documents/M1/ML/Système%20intelligent%20de%20recommandation%20d'irrigation/ml/ood.py) définit `BASELINE_TRAIN_OOD_REFERENCE` et `compute_training_ood_reference(train_df)` calculés **exclusivement sur le split d'entraînement** (`ts <= 2025-08-15 19:10:00`, `n=16 206`), sans jamais consulter `Val` ni `Test`.
-- La fonction `predict_24h_moisture()` dans [`ml/inference.py`](file:///C:/Users/Nouaman/Documents/M1/ML/Système%20intelligent%20de%20recommandation%20d'irrigation/ml/inference.py) préserve **l'intégralité des 21 clés existantes** attendues par Django et ajoute uniquement deux champs additifs :
+- Le module [`ml/ood.py`](../ml/ood.py) définit `BASELINE_TRAIN_OOD_REFERENCE` et `compute_training_ood_reference(train_df)` calculés **exclusivement sur le split d'entraînement** (`ts <= 2025-08-15 19:10:00`, `n=16 206`), sans jamais consulter `Val` ni `Test`.
+- La fonction `predict_24h_moisture()` dans [`ml/inference.py`](../ml/inference.py) préserve **l'intégralité des 21 clés existantes** attendues par Django et ajoute uniquement deux champs additifs :
   - `ood_status` : `"in_distribution"` | `"near_boundary"` | `"out_of_distribution"`
   - `ood_warnings` : `list[str]` (vide si `in_distribution`)
 

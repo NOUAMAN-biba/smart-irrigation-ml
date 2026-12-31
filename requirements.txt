@@ -1,9 +1,18 @@
-# Core Web Framework
+# Core Web Framework (Django platform only — not required to run the notebook)
 Django>=5.2,<7.0
 
-# Data & Machine Learning Stack
+# Data & Machine Learning Stack (shared by Django platform and notebook)
 pandas>=2.2.0
 numpy>=2.0.0
 scikit-learn>=1.5.0
 xgboost>=2.0.0
 joblib>=1.4.0
+
+# Notebook Analysis & Visualization (required by notebooks/TP1_ML_DL.ipynb)
+matplotlib>=3.9.0
+seaborn>=0.13.0
+scipy>=1.13.0
+
+# Optional Notebook Interface & Export Tools (launch Jupyter / execute or export via nbconvert)
+jupyter>=1.1.0
+nbconvert>=7.16.0
