@@ -9,12 +9,16 @@
     <p class="text-muted small mb-0">Separate decision workflows for Italian sensor forecasting and Moroccan weather-based planning.</p>
 </div>
 
-<!-- Hidden POST form for Area A + Area C 10-feature inputs -->
-<form id="mlForecastForm" method="post" action="{% url 'irrigation:index' %}">
+<!-- Hidden POST form for Area A + Area C 10-feature inputs (server validates physics & bounds cleanly) -->
+<form id="mlForecastForm" method="post" action="{% url 'irrigation:index' %}" novalidate>
     {% csrf_token %}
     <input type="hidden" name="form_type" value="ml_forecast">
     <input type="hidden" name="sector" value="{{ selected_sector.sector }}">
     <input type="hidden" name="sample_ts" value="{{ selected_ts }}">
+    <input type="hidden" name="eto_crop" value="{{ morocco_demand.crop_key }}" class="sync-to-ml-eto-crop">
+    <input type="hidden" name="eto_stage" value="{{ morocco_demand.stage_key }}" class="sync-to-ml-eto-stage">
+    <input type="hidden" name="eto_month" value="{{ morocco_demand.month }}" class="sync-to-ml-eto-month">
+    <input type="hidden" name="efficiency_pct" value="{{ morocco_demand.efficiency_pct|floatformat:0 }}" class="sync-to-ml-eto-eff">
 </form>
 
 <!-- AREA A: ML Soil Moisture Forecast (Italy) -->
@@ -26,6 +30,18 @@
         </div>
         <span class="badge tag-italy align-self-start align-self-sm-center">Arnesano, Italy (Experimental)</span>
     </div>
+
+    {% if dataset_missing_for_ml %}
+    <div class="alert alert-warning py-2 small mb-3" role="status">
+        <strong>Local Mendeley Dataset Unavailable:</strong>
+        {% if not mendeley_dataset_available %}
+            Mendeley raw/preprocessed CSVs are not present locally (excluded from Git). Sector summaries use static reference metadata without fabricated statistics.
+        {% endif %}
+        {% if not historical_dataset_available %}
+            Historical observation replay (<code>ml/processed/clean_zones_1_2_4_5.csv</code>) is unavailable, and no synthetic telemetry values are generated. Enter all required 10 inputs manually below or run <code>python manage.py train_models</code> with Mendeley data present.
+        {% endif %}
+    </div>
+    {% endif %}
 
     <!-- Simple Selection Bar: Zone + Historical Observation + One Clear Button -->
     <div class="row g-2 align-items-end mb-4">
@@ -44,12 +60,16 @@
             <form method="get" action="{% url 'irrigation:index' %}">
                 <input type="hidden" name="sector" value="{{ selected_sector.sector }}">
                 <label class="form-label small text-muted mb-1">Observation ({{ selected_sector.crop }})</label>
-                <select name="sample_ts" class="form-select form-select-sm" onchange="this.form.submit()">
-                    {% for sample in historical_samples %}
-                        <option value="{{ sample.ts }}" {% if sample.ts == selected_ts %}selected{% endif %}>
-                            [{{ sample.regime_label }}] {{ sample.ts|slice:":16" }} &mdash; {{ sample.soil_moisture }}%
-                        </option>
-                    {% endfor %}
+                <select name="sample_ts" class="form-select form-select-sm" {% if historical_samples %}onchange="this.form.submit()"{% else %}disabled{% endif %}>
+                    {% if historical_samples %}
+                        {% for sample in historical_samples %}
+                            <option value="{{ sample.ts }}" {% if sample.ts == selected_ts %}selected{% endif %}>
+                                [{{ sample.regime_label }}] {{ sample.ts|slice:":16" }} &mdash; {{ sample.soil_moisture }}%
+                            </option>
+                        {% endfor %}
+                    {% else %}
+                        <option value="">No local historical CSV — enter 10 inputs manually below</option>
+                    {% endif %}
                 </select>
             </form>
         </div>
@@ -63,7 +83,7 @@
 
     <!-- Prominent Centerpiece Decision Panel -->
     {% if ml_prediction %}
-    <div class="decision-panel {% if ml_prediction.decision_status == 'IRRIGATE' %}decision-irrigate{% elif ml_prediction.decision_status == 'MONITOR' %}decision-monitor{% else %}decision-hold{% endif %}">
+    <div class="decision-panel {% if ml_prediction.decision_status == 'IRRIGATE' %}decision-irrigate{% elif ml_prediction.decision_status == 'MONITOR' %}decision-monitor{% else %}decision-hold{% endif %} {% if ml_prediction.ood_status == 'out_of_distribution' %}decision-panel-ood{% endif %}">
         <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 pb-3 mb-3 border-bottom border-secondary-subtle">
             <div class="d-flex align-items-center gap-2">
                 {% if ml_prediction.decision_status == 'IRRIGATE' %}
@@ -74,16 +94,70 @@
                     <i class="bi bi-check-circle-fill fs-3 decision-title" aria-hidden="true"></i>
                 {% endif %}
                 <div>
-                    <div class="text-uppercase text-muted fw-semibold" style="font-size: 0.72rem; letter-spacing: 0.05em;">Recommended Action</div>
+                    <div class="text-uppercase text-muted fw-semibold" style="font-size: 0.72rem; letter-spacing: 0.05em;">
+                        Recommended Action
+                        {% if ml_prediction.ood_status == 'out_of_distribution' %}
+                            <span class="text-danger">&middot; Experimental OOD Output (Do Not Rely)</span>
+                        {% endif %}
+                    </div>
                     <div class="h3 fw-bold mb-0 decision-title">{{ ml_prediction.decision_status }}</div>
                 </div>
             </div>
-            <div class="text-md-end">
-                <span class="badge text-bg-light border text-dark px-3 py-2">
+            <div class="d-flex flex-wrap gap-2 justify-content-md-end align-items-center">
+                <span class="badge text-bg-light border text-dark px-2 py-2">
+                    Model: {{ ml_prediction.model_name }}
+                </span>
+                <span class="badge text-bg-light border text-dark px-2 py-2">
                     Predicted State: {{ ml_prediction.agronomic_class }}
                 </span>
+                {% if ml_prediction.ood_status == 'out_of_distribution' %}
+                    <span class="badge ood-badge-out px-2 py-2" data-ood-status="out_of_distribution">
+                        <i class="bi bi-exclamation-octagon-fill me-1"></i>OOD: Out of Distribution
+                    </span>
+                {% elif ml_prediction.ood_status == 'near_boundary' %}
+                    <span class="badge ood-badge-near px-2 py-2" data-ood-status="near_boundary">
+                        <i class="bi bi-exclamation-triangle-fill me-1"></i>OOD: Near Boundary
+                    </span>
+                {% else %}
+                    <span class="badge ood-badge-in px-2 py-2" data-ood-status="in_distribution">
+                        <i class="bi bi-shield-check me-1"></i>In Distribution
+                    </span>
+                {% endif %}
             </div>
         </div>
+
+        {% if ml_prediction.ood_status == 'out_of_distribution' %}
+        <div class="rounded-3 p-3 mb-3 small ood-banner-out" role="alert">
+            <div class="fw-bold mb-1">
+                <i class="bi bi-exclamation-octagon-fill me-1"></i>
+                Out-of-Distribution Input Warning — Unreliable Forecast
+            </div>
+            <p class="mb-2">
+                These inputs lie outside the Arnesano, Italy training distribution. The ML forecast below is an unreliable extrapolation and <strong>must not</strong> be treated as a validated irrigation decision.
+            </p>
+            {% if ml_prediction.ood_warnings %}
+            <ul class="mb-0 ps-3">
+                {% for w in ml_prediction.ood_warnings %}
+                <li>{{ w }}</li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+        </div>
+        {% elif ml_prediction.ood_status == 'near_boundary' %}
+        <div class="rounded-3 p-3 mb-3 small ood-banner-near" role="alert">
+            <div class="fw-bold mb-1">
+                <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                Near-Boundary / Imputed Input Notice
+            </div>
+            {% if ml_prediction.ood_warnings %}
+            <ul class="mb-0 ps-3">
+                {% for w in ml_prediction.ood_warnings %}
+                <li>{{ w }}</li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+        </div>
+        {% endif %}
 
         <div class="row g-3 mb-3">
             <div class="col-4">
@@ -103,7 +177,8 @@
             </div>
         </div>
 
-        <p class="mb-0 fw-medium">{{ ml_prediction.explanation }}</p>
+        <p class="mb-1 fw-medium">{{ ml_prediction.explanation }}</p>
+        <div class="small text-muted">{{ ml_prediction.origin_note }}</div>
     </div>
     {% endif %}
 </section>
@@ -118,11 +193,15 @@
         <span class="badge tag-morocco align-self-start align-self-sm-center">Marrakech / Haouz</span>
     </div>
 
-    <form method="post" action="{% url 'irrigation:index' %}" class="row g-2 align-items-end mb-4">
+    <form id="moroccoEtoForm" method="post" action="{% url 'irrigation:index' %}" class="row g-2 align-items-end mb-4">
         {% csrf_token %}
         <input type="hidden" name="form_type" value="morocco_eto">
         <input type="hidden" name="sector" value="{{ selected_sector.sector }}">
         <input type="hidden" name="sample_ts" value="{{ selected_ts }}">
+        <input type="hidden" name="model_key" value="{{ selected_model_key }}" class="sync-to-morocco-model-key">
+        {% for f in feature_fields %}
+            <input type="hidden" name="feat_{{ f.name }}" value="{{ f.value }}" class="sync-to-morocco-feat" data-feat-name="{{ f.name }}">
+        {% endfor %}
 
         <div class="col-12 col-sm-6 col-lg-4">
             <label class="form-label small text-muted mb-1">Crop</label>
@@ -187,17 +266,22 @@
     </div>
 </section>
 
-<!-- AREA C: Advanced Details (Collapsed by Default) -->
+<!-- AREA C: Advanced Details (Auto-expands on validation error or missing dataset) -->
 <section aria-label="Advanced Details">
     <div class="accordion accordion-clean" id="advancedDetailsAccordion">
         <div class="accordion-item mb-2">
             <h3 class="accordion-header">
-                <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseInputs">
+                <button class="accordion-button {% if not expand_inputs_accordion %}collapsed{% endif %}" type="button" data-bs-toggle="collapse" data-bs-target="#collapseInputs" aria-expanded="{% if expand_inputs_accordion %}true{% else %}false{% endif %}">
                     Advanced: Model Selection &amp; 10 Exact Input Features
                 </button>
             </h3>
-            <div id="collapseInputs" class="accordion-collapse collapse">
+            <div id="collapseInputs" class="accordion-collapse collapse {% if expand_inputs_accordion %}show{% endif %}">
                 <div class="accordion-body">
+                    {% if ml_form_error and ml_error_message %}
+                    <div class="alert alert-danger py-2 small mb-3" role="alert">
+                        <strong>ML Forecast Input Error:</strong> {{ ml_error_message }}
+                    </div>
+                    {% endif %}
                     <div class="row g-2 align-items-end mb-3">
                         <div class="col-sm-8">
                             <label class="form-label small text-muted mb-1">ML Model (Trained on Italy Data)</label>
@@ -220,7 +304,7 @@
                         {% for f in feature_fields %}
                         <div class="col-6 col-md-4 col-lg-3">
                             <label class="form-label mb-0 text-muted" style="font-size: 0.74rem;">
-                                {{ f.label }} ({{ f.unit }})
+                                {{ f.label }} ({{ f.unit }}){% if f.required %} <span class="text-danger">*</span>{% endif %}
                             </label>
                             <input
                                 type="number"
@@ -230,8 +314,7 @@
                                 name="feat_{{ f.name }}"
                                 form="mlForecastForm"
                                 value="{{ f.value }}"
-                                class="form-control form-control-sm"
-                                {% if f.required %}required{% endif %}
+                                class="form-control form-control-sm {% if f.is_invalid %}is-invalid{% endif %}"
                             >
                         </div>
                         {% endfor %}
@@ -335,4 +418,41 @@
         </div>
     </div>
 </section>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const mlForm = document.getElementById("mlForecastForm");
+    const moroccoForm = document.getElementById("moroccoEtoForm");
+
+    if (mlForm && moroccoForm) {
+        mlForm.addEventListener("submit", () => {
+            const crop = moroccoForm.querySelector('select[name="eto_crop"]');
+            const stage = moroccoForm.querySelector('select[name="eto_stage"]');
+            const month = moroccoForm.querySelector('select[name="eto_month"]');
+            const eff = moroccoForm.querySelector('input[name="efficiency_pct"]');
+            if (crop) mlForm.querySelector(".sync-to-ml-eto-crop").value = crop.value;
+            if (stage) mlForm.querySelector(".sync-to-ml-eto-stage").value = stage.value;
+            if (month) mlForm.querySelector(".sync-to-ml-eto-month").value = month.value;
+            if (eff) mlForm.querySelector(".sync-to-ml-eto-eff").value = eff.value;
+        });
+
+        moroccoForm.addEventListener("submit", () => {
+            const modelSel = document.querySelector('select[name="model_key"][form="mlForecastForm"]');
+            const hiddenModel = moroccoForm.querySelector(".sync-to-morocco-model-key");
+            if (modelSel && hiddenModel) {
+                hiddenModel.value = modelSel.value;
+            }
+            moroccoForm.querySelectorAll(".sync-to-morocco-feat").forEach((hiddenInput) => {
+                const name = hiddenInput.dataset.featName;
+                const liveInput = document.querySelector(`input[name="feat_${name}"][form="mlForecastForm"]`);
+                if (liveInput) {
+                    hiddenInput.value = liveInput.value;
+                }
+            });
+        });
+    }
+});
+</script>
 {% endblock %}

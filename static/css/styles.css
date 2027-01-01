@@ -203,3 +203,41 @@ body {
     color: var(--agri-muted);
     font-size: 0.82rem;
 }
+
+/* OOD monitoring badges and alerts */
+.ood-badge-in {
+    background-color: #e8f4ee;
+    color: #1b4d37;
+    border: 1px solid #bfe0cb;
+}
+
+.ood-badge-near {
+    background-color: #fff6e5;
+    color: #8a5300;
+    border: 1px solid #f0d399;
+}
+
+.ood-badge-out {
+    background-color: #fdecea;
+    color: #982b18;
+    border: 1px solid #f2b8b5;
+}
+
+.ood-banner-near {
+    background-color: #fff8eb;
+    border: 1px solid #f0d399;
+    border-left: 5px solid #c97a00;
+    color: #6b4100;
+}
+
+.ood-banner-out {
+    background-color: #fdf1f0;
+    border: 1px solid #f2b8b5;
+    border-left: 5px solid #b43c25;
+    color: #7d1e12;
+}
+
+.decision-panel-ood {
+    border-left-color: #b43c25 !important;
+    box-shadow: 0 0 0 1px rgba(180, 60, 37, 0.2);
+}

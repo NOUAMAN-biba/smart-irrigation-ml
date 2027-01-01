@@ -1,13 +1,18 @@
-"""Tests for dataset inspection, strict 10-feature irrigation forecasts, and ET0 planning."""
+"""Tests for dataset inspection, strict 10-feature irrigation forecasts, OOD UI, and ET0 planning."""
 
-from django.test import TestCase
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+from django.conf import settings
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from apps.datasets.models import DatasetInspectionRun, DatasetSource
 from apps.datasets.services import get_latest_inspection_summary
 from apps.irrigation.models import ItalianForecastLog, MoroccoPlanningLog
 from ml import config as ml_cfg
-from ml.inference import get_historical_test_samples, load_historical_feature_row
+from ml.inference import clear_dataset_cache, get_historical_test_samples, load_historical_feature_row
 
 
 class DatasetInspectionTests(TestCase):
@@ -100,3 +105,148 @@ class WebNavigationTests(TestCase):
         resp = self.client.post(reverse("datasets:refresh"), follow=True)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Dataset inspection refreshed")
+
+    def _base_valid_ml_post(self) -> dict[str, str]:
+        return {
+            "form_type": "ml_forecast",
+            "sector": "1",
+            "model_key": "gradient_boosting",
+            "feat_soil_moisture": "48.0",
+            "feat_sm_change_past_24h": "1.2345",
+            "feat_sm_change_past_6h": "0.4321",
+            "feat_water_vol_past_24h": "17.6",
+            "feat_hours_since_last_irrigation": "12.0",
+            "feat_weather_temp": "26.525",
+            "feat_weather_radiation": "320.375",
+            "feat_ec": "210.0",
+            "feat_madp": "40.0",
+            "feat_flow_rate": "1.1",
+        }
+
+    def test_irrigation_form_steps_and_error_auto_opens_accordion_p0a(self):
+        # All 10 feature specs must allow multi-decimal historical telemetry & 0.4/1.1 flow_rate
+        self.assertEqual(len(ml_cfg.MODEL_FEATURE_SPECS), 10)
+        for spec in ml_cfg.MODEL_FEATURE_SPECS:
+            self.assertEqual(spec["step"], "any", f"Feature {spec['name']} must use step='any'")
+
+        resp_get = self.client.get(reverse("irrigation:index"))
+        self.assertEqual(resp_get.status_code, 200)
+        self.assertContains(resp_get, 'id="mlForecastForm" method="post" action="/irrigation/" novalidate')
+        self.assertContains(resp_get, 'step="any"')
+
+        # Missing required input opens #collapseInputs automatically, highlights field, keeps edits
+        bad_missing = self._base_valid_ml_post()
+        bad_missing["feat_soil_moisture"] = "49.125"
+        bad_missing["feat_weather_temp"] = ""
+        resp_missing = self.client.post(reverse("irrigation:index"), data=bad_missing)
+        self.assertEqual(resp_missing.status_code, 200)
+        self.assertContains(resp_missing, "Missing required model feature(s): weather_temp")
+        self.assertContains(resp_missing, 'id="collapseInputs" class="accordion-collapse collapse show"')
+        self.assertContains(resp_missing, 'name="feat_weather_temp"')
+        self.assertContains(resp_missing, "is-invalid")
+        self.assertContains(resp_missing, 'value="49.125"')
+
+        # Out-of-physical-range backend check remains strictly enforced
+        bad_range = self._base_valid_ml_post()
+        bad_range["feat_soil_moisture"] = "150.0"
+        resp_range = self.client.post(reverse("irrigation:index"), data=bad_range)
+        self.assertEqual(resp_range.status_code, 200)
+        self.assertContains(resp_range, "outside valid physical range [0.0, 100.0]")
+        self.assertContains(resp_range, 'id="collapseInputs" class="accordion-collapse collapse show"')
+
+    def test_irrigation_displays_ood_status_and_unreliable_warnings_p0b(self):
+        # Normal inputs -> In Distribution + model badge shown
+        resp_ok = self.client.post(reverse("irrigation:index"), data=self._base_valid_ml_post())
+        self.assertEqual(resp_ok.status_code, 200)
+        self.assertContains(resp_ok, 'data-ood-status="in_distribution"')
+        self.assertContains(resp_ok, "Model: HistGradientBoosting Regressor")
+
+        # Missing optional EC -> Near Boundary warning banner
+        near_data = dict(self._base_valid_ml_post(), feat_ec="")
+        resp_near = self.client.post(reverse("irrigation:index"), data=near_data)
+        self.assertEqual(resp_near.status_code, 200)
+        self.assertContains(resp_near, 'data-ood-status="near_boundary"')
+        self.assertContains(resp_near, "Near-Boundary / Imputed Input Notice")
+        self.assertContains(resp_near, "197.0")
+
+        # Extreme weather & unseen categories -> Out of Distribution unreliable warning
+        ood_data = dict(
+            self._base_valid_ml_post(),
+            feat_weather_temp="45.0",
+            feat_madp="55.0",
+            feat_flow_rate="2.5",
+        )
+        resp_ood = self.client.post(reverse("irrigation:index"), data=ood_data)
+        self.assertEqual(resp_ood.status_code, 200)
+        self.assertContains(resp_ood, 'data-ood-status="out_of_distribution"')
+        self.assertContains(resp_ood, "Out-of-Distribution Input Warning")
+        self.assertContains(resp_ood, "Experimental OOD Output (Do Not Rely)")
+        self.assertContains(resp_ood, "weather_temp=45.00")
+        self.assertContains(resp_ood, "Unseen madp=55")
+        self.assertContains(resp_ood, "Unseen flow_rate=2.5")
+
+    def test_irrigation_handles_missing_mendeley_dataset_gracefully_p0c(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # Keep simulated missing Mendeley dir under BASE_DIR (never created on disk)
+            missing_mendeley = settings.BASE_DIR / "__test_missing_mendeley__"
+            missing_clean_csv = Path(tmpdir) / "missing_clean.csv"
+            clear_dataset_cache()
+            try:
+                with override_settings(MENDELEY_DATA_DIR=missing_mendeley):
+                    with patch.object(ml_cfg, "CLEAN_TRAINING_CSV", missing_clean_csv):
+                        # Force fresh empty Mendeley inspection into in-memory test DB
+                        get_latest_inspection_summary(force_refresh=True)
+                        resp_get = self.client.get(reverse("irrigation:index"))
+                        self.assertEqual(resp_get.status_code, 200)
+                        self.assertContains(resp_get, "Local Mendeley Dataset Unavailable")
+                        self.assertContains(resp_get, 'id="collapseInputs" class="accordion-collapse collapse show"')
+                        self.assertContains(resp_get, "Morocco Irrigation Planning (FAO-56)")
+                        # Manual 10-feature inference still works cleanly without historical CSVs
+                        resp_manual = self.client.post(reverse("irrigation:index"), data=self._base_valid_ml_post())
+                        self.assertEqual(resp_manual.status_code, 200)
+                        self.assertContains(resp_manual, "Recommended Action")
+            finally:
+                clear_dataset_cache()
+
+    def test_irrigation_preserves_both_panels_across_posts_p1d(self):
+        # 1. Submit ML forecast with Ridge Regression + OOD input
+        ml_post = dict(
+            self._base_valid_ml_post(),
+            model_key="ridge_regression",
+            feat_weather_temp="45.0",
+            feat_madp="55.0",
+        )
+        resp1 = self.client.post(reverse("irrigation:index"), data=ml_post)
+        self.assertEqual(resp1.status_code, 200)
+        self.assertEqual(ItalianForecastLog.objects.count(), 1)
+        self.assertEqual(MoroccoPlanningLog.objects.count(), 0)
+        self.assertContains(resp1, "Model: Ridge Regression")
+
+        # 2. Submit Morocco FAO-56 -> Area A (Ridge + OOD warning) MUST remain visible without duplicate ML log
+        morocco_post = {
+            "form_type": "morocco_eto",
+            "sector": "1",
+            "sample_ts": "",
+            "eto_crop": "citrus",
+            "eto_stage": "ini",
+            "eto_month": "1",
+            "efficiency_pct": "85",
+        }
+        resp2 = self.client.post(reverse("irrigation:index"), data=morocco_post)
+        self.assertEqual(resp2.status_code, 200)
+        self.assertEqual(ItalianForecastLog.objects.count(), 1)
+        self.assertEqual(MoroccoPlanningLog.objects.count(), 1)
+        self.assertContains(resp2, "Recommended Action")
+        self.assertContains(resp2, "Model: Ridge Regression")
+        self.assertContains(resp2, 'data-ood-status="out_of_distribution"')
+        self.assertContains(resp2, "1.22 mm/day")
+        self.assertContains(resp2, "Citrus (~70% canopy, no ground cover)")
+
+        # 3. Submit another ML forecast -> Morocco parameters (Citrus, Jan, 1.22 mm/day) remain preserved without duplicate Morocco log
+        ml_post2 = self._base_valid_ml_post()
+        resp3 = self.client.post(reverse("irrigation:index"), data=ml_post2)
+        self.assertEqual(resp3.status_code, 200)
+        self.assertEqual(ItalianForecastLog.objects.count(), 2)
+        self.assertEqual(MoroccoPlanningLog.objects.count(), 1)
+        self.assertContains(resp3, "1.22 mm/day")
+        self.assertContains(resp3, "Citrus (~70% canopy, no ground cover)")
