@@ -1,4 +1,4 @@
-"""Tests for dataset inspection, strict 10-feature irrigation forecasts, OOD UI, and ET0 planning."""
+"""Tests for dataset inspection, strict 8-feature irrigation forecasts, OOD UI, and ET0 planning."""
 
 import tempfile
 from pathlib import Path
@@ -55,18 +55,20 @@ class WebNavigationTests(TestCase):
         self.assertEqual(summary_resp.status_code, 200)
         self.assertEqual(summary_resp.json()["morocco_daily_rows"], 2922)
 
-    def test_irrigation_10_feature_ml_post_and_morocco_eto_logging(self):
+    def test_irrigation_8_feature_ml_post_and_morocco_eto_logging(self):
         samples = get_historical_test_samples(sector=1, limit=4)
         self.assertTrue(len(samples) > 0)
         ts = samples[0]["ts"]
         feat_dict, _ = load_historical_feature_row(1, ts)
-        self.assertEqual(len(feat_dict), 10)
+        self.assertEqual(len(feat_dict), 8)
+        self.assertNotIn("madp", feat_dict)
+        self.assertNotIn("flow_rate", feat_dict)
 
         post_data = {
             "form_type": "ml_forecast",
             "sector": "1",
             "sample_ts": ts,
-            "model_key": "gradient_boosting",
+            "model_key": "ridge_regression",
         }
         for col in ml_cfg.MODEL_FEATURES:
             val = feat_dict[col]
@@ -75,9 +77,27 @@ class WebNavigationTests(TestCase):
         resp_ml = self.client.post(reverse("irrigation:index"), data=post_data)
         self.assertEqual(resp_ml.status_code, 200)
         self.assertContains(resp_ml, "Recommended Action")
+        self.assertContains(resp_ml, "Model: Ridge Regression (L2 Baseline)")
         self.assertEqual(ItalianForecastLog.objects.count(), 1)
         log = ItalianForecastLog.objects.first()
+        self.assertEqual(log.model_key, "ridge_regression")
         self.assertIn(log.decision_status, {"IRRIGATE", "MONITOR", "DO NOT IRRIGATE"})
+
+        # Dashboard and Evaluation routes reflect the active Phase A 8-feature state
+        resp_dash = self.client.get(reverse("dashboard:index"))
+        self.assertEqual(resp_dash.status_code, 200)
+        self.assertContains(resp_dash, "Best Model (8 Features)")
+        self.assertContains(resp_dash, "Ridge Regression (L2 Baseline)")
+
+        resp_eval = self.client.get(reverse("predictions:evaluation"))
+        self.assertEqual(resp_eval.status_code, 200)
+        self.assertContains(resp_eval, "4-Way Feature Ablation")
+        self.assertContains(resp_eval, "Validated 8f Production")
+        self.assertContains(resp_eval, "Per-Sector Test Breakdown")
+
+        resp_ds = self.client.get(reverse("datasets:overview"))
+        self.assertEqual(resp_ds.status_code, 200)
+        self.assertContains(resp_ds, "32,238")
 
         # Missing required feature must fail validation cleanly instead of inventing values
         bad_data = dict(post_data)
@@ -110,7 +130,7 @@ class WebNavigationTests(TestCase):
         return {
             "form_type": "ml_forecast",
             "sector": "1",
-            "model_key": "gradient_boosting",
+            "model_key": "ridge_regression",
             "feat_soil_moisture": "48.0",
             "feat_sm_change_past_24h": "1.2345",
             "feat_sm_change_past_6h": "0.4321",
@@ -119,15 +139,15 @@ class WebNavigationTests(TestCase):
             "feat_weather_temp": "26.525",
             "feat_weather_radiation": "320.375",
             "feat_ec": "210.0",
-            "feat_madp": "40.0",
-            "feat_flow_rate": "1.1",
         }
 
     def test_irrigation_form_steps_and_error_auto_opens_accordion_p0a(self):
-        # All 10 feature specs must allow multi-decimal historical telemetry & 0.4/1.1 flow_rate
-        self.assertEqual(len(ml_cfg.MODEL_FEATURE_SPECS), 10)
+        # All 8 Phase A feature specs must allow multi-decimal historical telemetry
+        self.assertEqual(len(ml_cfg.MODEL_FEATURE_SPECS), 8)
         for spec in ml_cfg.MODEL_FEATURE_SPECS:
             self.assertEqual(spec["step"], "any", f"Feature {spec['name']} must use step='any'")
+        self.assertNotIn("madp", [s["name"] for s in ml_cfg.MODEL_FEATURE_SPECS])
+        self.assertNotIn("flow_rate", [s["name"] for s in ml_cfg.MODEL_FEATURE_SPECS])
 
         resp_get = self.client.get(reverse("irrigation:index"))
         self.assertEqual(resp_get.status_code, 200)
@@ -155,26 +175,26 @@ class WebNavigationTests(TestCase):
         self.assertContains(resp_range, 'id="collapseInputs" class="accordion-collapse collapse show"')
 
     def test_irrigation_displays_ood_status_and_unreliable_warnings_p0b(self):
-        # Normal inputs -> In Distribution + model badge shown
+        # Normal inputs -> In Distribution + Ridge 8f production model badge shown
         resp_ok = self.client.post(reverse("irrigation:index"), data=self._base_valid_ml_post())
         self.assertEqual(resp_ok.status_code, 200)
         self.assertContains(resp_ok, 'data-ood-status="in_distribution"')
-        self.assertContains(resp_ok, "Model: HistGradientBoosting Regressor")
+        self.assertContains(resp_ok, "Model: Ridge Regression (L2 Baseline)")
 
-        # Missing optional EC -> Near Boundary warning banner
+        # Missing optional EC -> Near Boundary warning banner with Phase A median (194.0)
         near_data = dict(self._base_valid_ml_post(), feat_ec="")
         resp_near = self.client.post(reverse("irrigation:index"), data=near_data)
         self.assertEqual(resp_near.status_code, 200)
         self.assertContains(resp_near, 'data-ood-status="near_boundary"')
         self.assertContains(resp_near, "Near-Boundary / Imputed Input Notice")
-        self.assertContains(resp_near, "197.0")
+        self.assertContains(resp_near, "194.0")
 
-        # Extreme weather & unseen categories -> Out of Distribution unreliable warning
+        # Extreme weather & soil moisture -> Out of Distribution unreliable warning
         ood_data = dict(
             self._base_valid_ml_post(),
             feat_weather_temp="45.0",
-            feat_madp="55.0",
-            feat_flow_rate="2.5",
+            feat_weather_radiation="950.0",
+            feat_soil_moisture="3.0",
         )
         resp_ood = self.client.post(reverse("irrigation:index"), data=ood_data)
         self.assertEqual(resp_ood.status_code, 200)
@@ -182,8 +202,8 @@ class WebNavigationTests(TestCase):
         self.assertContains(resp_ood, "Out-of-Distribution Input Warning")
         self.assertContains(resp_ood, "Experimental OOD Output (Do Not Rely)")
         self.assertContains(resp_ood, "weather_temp=45.00")
-        self.assertContains(resp_ood, "Unseen madp=55")
-        self.assertContains(resp_ood, "Unseen flow_rate=2.5")
+        self.assertContains(resp_ood, "weather_radiation=950.00")
+        self.assertContains(resp_ood, "soil_moisture=3.00")
 
     def test_irrigation_handles_missing_mendeley_dataset_gracefully_p0c(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -201,7 +221,7 @@ class WebNavigationTests(TestCase):
                         self.assertContains(resp_get, "Local Mendeley Dataset Unavailable")
                         self.assertContains(resp_get, 'id="collapseInputs" class="accordion-collapse collapse show"')
                         self.assertContains(resp_get, "Morocco Irrigation Planning (FAO-56)")
-                        # Manual 10-feature inference still works cleanly without historical CSVs
+                        # Manual 8-feature inference still works cleanly without historical CSVs
                         resp_manual = self.client.post(reverse("irrigation:index"), data=self._base_valid_ml_post())
                         self.assertEqual(resp_manual.status_code, 200)
                         self.assertContains(resp_manual, "Recommended Action")
@@ -209,20 +229,19 @@ class WebNavigationTests(TestCase):
                 clear_dataset_cache()
 
     def test_irrigation_preserves_both_panels_across_posts_p1d(self):
-        # 1. Submit ML forecast with Ridge Regression + OOD input
+        # 1. Submit ML forecast with HistGB + OOD input -> preserved across Morocco submit
         ml_post = dict(
             self._base_valid_ml_post(),
-            model_key="ridge_regression",
+            model_key="gradient_boosting",
             feat_weather_temp="45.0",
-            feat_madp="55.0",
         )
         resp1 = self.client.post(reverse("irrigation:index"), data=ml_post)
         self.assertEqual(resp1.status_code, 200)
         self.assertEqual(ItalianForecastLog.objects.count(), 1)
         self.assertEqual(MoroccoPlanningLog.objects.count(), 0)
-        self.assertContains(resp1, "Model: Ridge Regression")
+        self.assertContains(resp1, "Model: HistGradientBoosting Regressor")
 
-        # 2. Submit Morocco FAO-56 -> Area A (Ridge + OOD warning) MUST remain visible without duplicate ML log
+        # 2. Submit Morocco FAO-56 -> Area A (HistGB + OOD warning) MUST remain visible without duplicate ML log
         morocco_post = {
             "form_type": "morocco_eto",
             "sector": "1",
@@ -237,7 +256,7 @@ class WebNavigationTests(TestCase):
         self.assertEqual(ItalianForecastLog.objects.count(), 1)
         self.assertEqual(MoroccoPlanningLog.objects.count(), 1)
         self.assertContains(resp2, "Recommended Action")
-        self.assertContains(resp2, "Model: Ridge Regression")
+        self.assertContains(resp2, "Model: HistGradientBoosting Regressor")
         self.assertContains(resp2, 'data-ood-status="out_of_distribution"')
         self.assertContains(resp2, "1.22 mm/day")
         self.assertContains(resp2, "Citrus (~70% canopy, no ground cover)")

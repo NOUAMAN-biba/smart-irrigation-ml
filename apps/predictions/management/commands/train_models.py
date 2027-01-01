@@ -1,4 +1,4 @@
-"""Management command to run controlled Phase 2 training & sync SQLite metrics."""
+"""Management command to run controlled Phase A training & sync SQLite metrics."""
 
 from django.core.management.base import BaseCommand
 
@@ -12,7 +12,9 @@ def sync_training_summary_to_db(summary: dict) -> None:
     n_feats = summary["dataset_summary"]["feature_count"]
     for item in summary["models"]:
         tm = item["test_metrics"]
+        vm = item.get("val_metrics") or {}
         trm = item.get("train_metrics") or {}
+        prov = item.get("hyperparameter_validation", "evaluated")
         ModelExperiment.objects.update_or_create(
             model_key=item["model_key"],
             defaults={
@@ -20,7 +22,7 @@ def sync_training_summary_to_db(summary: dict) -> None:
                 "model_family": item["family"],
                 "status": "evaluated",
                 "target_column": "target_mean_24h (via residual delta)",
-                "dataset_origin": f"Arnesano, Italy ({n_feats} Selected Features)",
+                "dataset_origin": f"Arnesano, Italy (Phase A — {n_feats} Selected Features)",
                 "validated_for_morocco": False,
                 "is_best_model": bool(item.get("is_best_model", False)),
                 "train_mae": trm.get("mae"),
@@ -44,7 +46,8 @@ def sync_training_summary_to_db(summary: dict) -> None:
                 "artifact_path": item["artifact_path"],
                 "best_params": item["best_params"],
                 "notes": (
-                    f"{n_feats} features; trained on {summary['dataset_summary']['train_rows']:,} rows; "
+                    f"{n_feats} features ({prov}); Val RMSE={vm.get('rmse', 'n/a')}%; "
+                    f"trained on {summary['dataset_summary']['train_rows']:,} rows; "
                     f"evaluated on {tm['n_samples']:,} test rows."
                 ),
             },
@@ -52,10 +55,10 @@ def sync_training_summary_to_db(summary: dict) -> None:
 
 
 class Command(BaseCommand):
-    help = "Build clean dataset, compute Marrakech ET0, train reduced 10-feature models, and store metrics."
+    help = "Build Phase A clean dataset, compute Marrakech ET0, train 8-feature models, and store metrics."
 
     def handle(self, *args, **options):
-        self.stdout.write("Running 10-feature training pipeline...")
+        self.stdout.write("Running Phase A 8-feature training pipeline...")
         summary = run_training_pipeline()
         clear_dataset_cache()
         sync_training_summary_to_db(summary)

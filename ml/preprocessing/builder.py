@@ -109,8 +109,8 @@ def _clean_single_zone(sector: int, merged_dir: Path | None = None) -> pd.DataFr
     valid = df.loc[cleaned.index].dropna(
         subset=["target_mean_24h", "sm_change_past_24h", "sm_change_past_6h"]
     ).copy()
-    # Keep MODEL_FEATURES plus static agronomic evaluation bounds (pwp, fc, sp)
-    eval_extra = [c for c in ("pwp", "fc", "sp") if c not in cfg.MODEL_FEATURES]
+    # Keep MODEL_FEATURES plus static agronomic evaluation bounds (madp, flow_rate, pwp, fc, sp)
+    eval_extra = [c for c in ("madp", "flow_rate", "pwp", "fc", "sp") if c not in cfg.MODEL_FEATURES]
     keep_cols = ["sector"] + cfg.MODEL_FEATURES + eval_extra + ["target_mean_24h", "target_delta_24h"]
     out = valid[keep_cols].reset_index()
     return out

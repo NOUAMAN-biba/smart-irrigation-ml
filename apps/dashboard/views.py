@@ -8,6 +8,7 @@ from django.views.decorators.http import require_GET
 
 from apps.datasets.services import get_latest_inspection_summary
 from apps.predictions.models import ModelExperiment
+from apps.predictions.views import _ensure_experiments_synced
 from ml.inference import get_training_summary
 from ml.morocco import get_marrakech_eto_summary
 
@@ -77,7 +78,13 @@ def index(request):
     run, summary = get_latest_inspection_summary()
     eto_summary = get_marrakech_eto_summary()
     training_summary = get_training_summary()
+    _ensure_experiments_synced(training_summary)
     best_model = ModelExperiment.objects.filter(status="evaluated", is_best_model=True).first()
+    best_entry = (
+        next((m for m in training_summary["models"] if m["model_key"] == training_summary.get("best_model_key")), None)
+        if training_summary
+        else None
+    )
     charts = _build_chart_payload(summary, eto_summary)
 
     context = {
@@ -88,6 +95,7 @@ def index(request):
         "eto_summary": eto_summary,
         "training_summary": training_summary,
         "best_model": best_model,
+        "best_entry": best_entry,
         "charts_payload": charts,
     }
     return render(request, "dashboard/index.html", context)

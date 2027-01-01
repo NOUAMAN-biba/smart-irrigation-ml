@@ -8,12 +8,12 @@
     <div>
         <h1 class="h4 fw-bold mb-1">Model Evaluation</h1>
         <p class="text-muted small mb-0">
-            Out-of-sample chronological test evaluation on Arnesano, Italy data (not validated for Marrakech).
+            Out-of-sample fixed chronological evaluation on Arnesano, Italy Phase A telemetry (never validated for Marrakech farms).
         </p>
     </div>
     {% if training_summary %}
         <span class="badge tag-italy px-3 py-2">
-            {{ training_summary.feature_reduction.selected_feature_count }} Selected Features &middot; Test n={{ training_summary.dataset_summary.test_rows|intcomma }}
+            Phase A &middot; {{ training_summary.feature_reduction.selected_feature_count }} Selected Features &middot; Test n={{ training_summary.dataset_summary.test_rows|intcomma }}
         </span>
     {% endif %}
 </div>
@@ -23,14 +23,23 @@
 <div class="card-clean p-3 p-md-4 mb-4">
     <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-3 gap-2">
         <div>
-            <div class="text-muted small">Best Reduced Model ({{ training_summary.feature_reduction.selected_feature_count }} Features vs. {{ training_summary.feature_reduction.original_feature_count }} Original)</div>
-            <h2 class="h5 fw-bold mb-0">{{ best_entry.display_name }}</h2>
+            <div class="text-muted small">
+                Validated Production Model (Phase A 8 Features vs. {{ training_summary.feature_reduction.baseline_10f_feature_count }}f Baseline &amp; {{ training_summary.feature_reduction.original_feature_count }}f Archive)
+            </div>
+            <h2 class="h5 fw-bold mb-0">{{ best_entry.display_name }} (alpha={{ best_entry.best_params.alpha }})</h2>
         </div>
         <span class="badge text-bg-success px-3 py-2">
-            +{{ best_entry.test_metrics.persistence_skill_pct }}% vs. Persistence Baseline
+            +{{ best_entry.test_metrics.persistence_skill_pct }}% Skill vs. Persistence
         </span>
     </div>
     <div class="row g-3 text-center">
+        <div class="col-6 col-md-3">
+            <div class="p-3 rounded-3 bg-light border">
+                <div class="text-muted small">Validation RMSE</div>
+                <div class="fs-5 fw-bold">{{ best_entry.val_metrics.rmse }}%</div>
+                <div class="text-muted" style="font-size: 0.72rem;">Persistence: {{ best_entry.val_metrics.persistence_rmse }}% (Skill +{{ best_entry.val_metrics.persistence_skill_pct }}%)</div>
+            </div>
+        </div>
         <div class="col-6 col-md-3">
             <div class="p-3 rounded-3 bg-light border">
                 <div class="text-muted small">Test RMSE</div>
@@ -47,56 +56,68 @@
         </div>
         <div class="col-6 col-md-3">
             <div class="p-3 rounded-3 bg-light border">
-                <div class="text-muted small">Test R²</div>
-                <div class="fs-5 fw-bold">{{ best_entry.test_metrics.r2 }}</div>
-                <div class="text-muted" style="font-size: 0.72rem;">Moisture level</div>
-            </div>
-        </div>
-        <div class="col-6 col-md-3">
-            <div class="p-3 rounded-3 bg-light border">
-                <div class="text-muted small">Delta R²</div>
+                <div class="text-muted small">Delta R&sup2; / Skill</div>
                 <div class="fs-5 fw-bold">{{ best_entry.test_metrics.delta_r2 }}</div>
-                <div class="text-muted" style="font-size: 0.72rem;">24h change explained</div>
+                <div class="text-muted" style="font-size: 0.72rem;">+{{ best_entry.test_metrics.persistence_skill_pct }}% vs. naive persistence</div>
             </div>
         </div>
     </div>
+    <div class="small text-muted mt-3 pt-2 border-top">
+        <strong>Scientific Interpretation Note:</strong> Global Test R&sup2; ({{ best_entry.test_metrics.r2 }}) primarily reflects static moisture level separation between sectors (~19% in Zone 2 vs. ~80% in Zone 4) and is <em>not</em> sufficient proof of generalization. Model selection and scientific evaluation rely on <strong>Validation/Test RMSE, MAE, Delta R&sup2;, Persistence Skill, and 4-sector LOSO</strong>.
+    </div>
 </div>
 
-<!-- Original (32) vs Reduced (10) Comparison Table -->
+<!-- Historical Progression: 32f -> 10f -> 8f Phase A -->
 <div class="card-clean p-3 p-md-4 mb-4">
-    <h2 class="h6 fw-semibold mb-3">Original (32-Feature) vs. Reduced (10-Feature) Models</h2>
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-2 gap-1">
+        <h2 class="h6 fw-semibold mb-0">Historical Progression: 32 Features &rarr; 10 Features (Baseline) &rarr; 8 Features (Phase A)</h2>
+        <span class="small text-muted">Static MADP &amp; flow_rate excluded from ML features in Phase A</span>
+    </div>
+    <p class="small text-muted mb-3">
+        <strong>Ridge Regression (8f)</strong> is the scientifically validated production candidate from <code>ablation_and_validation.json</code>. Tree ensembles on 8f are included strictly as comparative runs using reused baseline hyperparameters (not newly tuned for 8f).
+    </p>
     <div class="table-responsive">
         <table class="table table-sm table-hover table-clean mb-0">
             <thead>
                 <tr>
                     <th>Model</th>
-                    <th>32-Feat RMSE</th>
-                    <th>10-Feat RMSE</th>
-                    <th>10-Feat MAE</th>
-                    <th>10-Feat R²</th>
-                    <th>Skill vs. Baseline</th>
+                    <th>32f RMSE</th>
+                    <th>10f RMSE</th>
+                    <th>8f Val RMSE</th>
+                    <th>8f Test RMSE</th>
+                    <th>8f MAE</th>
+                    <th>8f Delta R&sup2;</th>
+                    <th>Skill vs. Pers.</th>
                 </tr>
             </thead>
             <tbody>
                 <tr class="table-light">
                     <td class="text-muted fw-semibold">Persistence Baseline</td>
-                    <td>{{ training_summary.persistence_baseline_test.rmse }}%</td>
+                    <td>{{ ref32.persistence_baseline_test.rmse|default:"3.837" }}%</td>
+                    <td>{{ ref10.persistence_baseline_test.rmse|default:"3.837" }}%</td>
+                    <td>{{ best_entry.val_metrics.persistence_rmse }}%</td>
                     <td>{{ training_summary.persistence_baseline_test.rmse }}%</td>
                     <td>{{ training_summary.persistence_baseline_test.mae }}%</td>
-                    <td>{{ training_summary.persistence_baseline_test.r2 }}</td>
+                    <td>{{ training_summary.persistence_baseline_test.delta_r2 }}</td>
                     <td>0.0%</td>
                 </tr>
                 {% for row in comparison_rows %}
                 <tr class="{% if row.is_best %}table-success{% endif %}">
                     <td>
                         <span class="fw-semibold">{{ row.display_name }}</span>
-                        {% if row.is_best %}<span class="badge text-bg-success ms-1">Best</span>{% endif %}
+                        {% if row.is_best %}
+                            <span class="badge text-bg-success ms-1">Validated 8f Production</span>
+                        {% else %}
+                            <span class="badge text-bg-light border text-muted ms-1">Comparative (reused params)</span>
+                        {% endif %}
                     </td>
                     <td class="text-muted">{{ row.rmse_32|default:"—" }}%</td>
-                    <td class="fw-semibold">{{ row.rmse_10 }}%</td>
-                    <td>{{ row.mae_10 }}%</td>
-                    <td>{{ row.r2_10 }}</td>
-                    <td class="text-success fw-semibold">+{{ row.skill_10 }}%</td>
+                    <td class="text-muted">{{ row.rmse_10|default:"—" }}%</td>
+                    <td>{{ row.val_rmse }}%</td>
+                    <td class="fw-semibold">{{ row.rmse }}%</td>
+                    <td>{{ row.mae }}%</td>
+                    <td>{{ row.delta_r2 }}</td>
+                    <td class="text-success fw-semibold">+{{ row.skill }}%</td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -108,7 +129,7 @@
 <div class="row g-4 mb-4">
     <div class="col-lg-6">
         <div class="card-clean p-3 p-md-4 h-100">
-            <h2 class="h6 fw-semibold mb-3">Test RMSE: 32 Features vs. 10 Features</h2>
+            <h2 class="h6 fw-semibold mb-3">Test RMSE Progression: 32f vs. 10f vs. Phase A 8f</h2>
             <div class="chart-box">
                 <canvas id="modelComparisonChart"></canvas>
             </div>
@@ -116,7 +137,7 @@
     </div>
     <div class="col-lg-6">
         <div class="card-clean p-3 p-md-4 h-100">
-            <h2 class="h6 fw-semibold mb-3">Selected Feature Importance (Validation)</h2>
+            <h2 class="h6 fw-semibold mb-3">Phase A 8-Feature Permutation Importance (Validation)</h2>
             <div class="chart-box">
                 <canvas id="featureImportanceChart"></canvas>
             </div>
@@ -126,17 +147,100 @@
 
 <!-- Expandable Detailed Evaluation Sections -->
 <div class="accordion accordion-clean" id="evalDetailsAccordion">
+    {% if ablation_rows %}
+    <div class="accordion-item mb-2">
+        <h3 class="accordion-header">
+            <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#collapseAblation" aria-expanded="true">
+                4-Way Feature Ablation Study (MADP &amp; flow_rate Removal on Phase A)
+            </button>
+        </h3>
+        <div id="collapseAblation" class="accordion-collapse collapse show">
+            <div class="accordion-body">
+                <p class="small text-muted mb-2">
+                    Removing static sector proxies (<code>madp</code>, <code>flow_rate</code>) reduces overfitting to plot identity and cuts Zone 4/5 LOSO errors substantially for Ridge.
+                </p>
+                <div class="table-responsive">
+                    <table class="table table-sm table-clean mb-0">
+                        <thead>
+                            <tr>
+                                <th>Configuration</th>
+                                <th>Ridge Val RMSE</th>
+                                <th>Ridge Test RMSE / MAE</th>
+                                <th>Ridge Delta R&sup2; / Skill</th>
+                                <th>Ridge LOSO Z4 (R&sup2;)</th>
+                                <th>Ridge LOSO Z5 (R&sup2;)</th>
+                                <th>HistGB Val / Test RMSE</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for ab in ablation_rows %}
+                            <tr class="{% if ab.config_key == 'no_madp_no_flow_rate' %}table-success{% endif %}">
+                                <td class="fw-semibold">{{ ab.label }}</td>
+                                <td>{{ ab.ridge_val_rmse }}%</td>
+                                <td>{{ ab.ridge_test_rmse }}% / {{ ab.ridge_test_mae }}%</td>
+                                <td>{{ ab.ridge_delta_r2 }} / +{{ ab.ridge_skill }}%</td>
+                                <td>{{ ab.ridge_loso_z4 }}% ({{ ab.ridge_loso_z4_r2 }})</td>
+                                <td>{{ ab.ridge_loso_z5 }}% ({{ ab.ridge_loso_z5_r2 }})</td>
+                                <td class="text-muted">{{ ab.hgb_val_rmse }}% / {{ ab.hgb_test_rmse }}%</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if per_sector_rows %}
+    <div class="accordion-item mb-2">
+        <h3 class="accordion-header">
+            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapsePerSector">
+                Per-Sector Test Breakdown &amp; Intra-Sector R&sup2; Reality Check (Ridge 8f)
+            </button>
+        </h3>
+        <div id="collapsePerSector" class="accordion-collapse collapse">
+            <div class="accordion-body">
+                <p class="small text-muted mb-2">
+                    In the short late-August test window, within-sector moisture variance is narrow, making single-sector level <code>R&sup2;</code> negative even while <strong>Delta R&sup2; (+0.48 to +0.97)</strong> and <strong>Persistence Skill (+28% to +84%)</strong> stay strongly positive.
+                </p>
+                <div class="table-responsive">
+                    <table class="table table-sm table-clean mb-0">
+                        <thead>
+                            <tr><th>Sector</th><th>Test n</th><th>RMSE</th><th>Pers. RMSE</th><th>MAE</th><th>Delta R&sup2;</th><th>Skill</th><th>Intra-Sector R&sup2;</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for row in per_sector_rows %}
+                            <tr>
+                                <td class="fw-semibold">Zone {{ row.sector }} ({{ row.crop }})</td>
+                                <td>{{ row.n_samples|intcomma }}</td>
+                                <td>{{ row.rmse }}%</td>
+                                <td class="text-muted">{{ row.persistence_rmse }}%</td>
+                                <td>{{ row.mae }}%</td>
+                                <td>{{ row.delta_r2 }}</td>
+                                <td class="text-success fw-semibold">+{{ row.persistence_skill_pct }}%</td>
+                                <td class="text-muted">{{ row.r2 }}</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
     <div class="accordion-item mb-2">
         <h3 class="accordion-header">
             <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseOverfit">
-                Train vs. Test Overfitting Check (10-Feature Models)
+                Train vs. Test Overfitting Check (Phase A 8-Feature Models)
             </button>
         </h3>
         <div id="collapseOverfit" class="accordion-collapse collapse">
             <div class="accordion-body">
                 <div class="table-responsive">
                     <table class="table table-sm table-clean mb-0">
-                        <thead><tr><th>Model</th><th>Train RMSE</th><th>Test RMSE</th><th>Gap</th><th>Delta R²</th></tr></thead>
+                        <thead><tr><th>Model</th><th>Train RMSE</th><th>Test RMSE</th><th>Gap</th><th>Delta R&sup2;</th><th>Provenance</th></tr></thead>
                         <tbody>
                             {% for exp in experiments %}
                             <tr>
@@ -145,6 +249,7 @@
                                 <td>{{ exp.rmse }}%</td>
                                 <td>{{ exp.overfitting_gap_rmse|default:"—" }}%</td>
                                 <td>{{ exp.delta_r2 }}</td>
+                                <td class="small text-muted">{{ exp.notes }}</td>
                             </tr>
                             {% endfor %}
                         </tbody>
@@ -163,8 +268,8 @@
         <div id="collapseAlerts" class="accordion-collapse collapse">
             <div class="accordion-body">
                 <p class="small text-muted mb-2">
-                    In the late-August test window, <strong>99.19% (4,397 / 4,433)</strong> of rows are below MADP (only 36 negative samples exist, all in Zone 4).
-                    Alert classification on this test window is therefore statistically unreliable; regression RMSE and Delta R² remain the primary valid benchmarks.
+                    In the late-August Phase A test window, <strong>99.19% (4,395 / 4,431)</strong> of rows fall below MADP (only 36 negative samples exist, all in Zone 4).
+                    Binary alert classification specificity is therefore unrepresentative; RMSE, MAE, Delta R&sup2;, Persistence Skill, and LOSO remain the primary scientific metrics.
                 </p>
                 <div class="table-responsive">
                     <table class="table table-sm table-clean mb-0">
@@ -191,17 +296,17 @@
     <div class="accordion-item mb-2">
         <h3 class="accordion-header">
             <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseLoso">
-                Leave-One-Sector-Out (LOSO) Cross-Sector Results
+                Leave-One-Sector-Out (LOSO) Cross-Sector Generalization ({{ best_entry.display_name }})
             </button>
         </h3>
         <div id="collapseLoso" class="accordion-collapse collapse">
             <div class="accordion-body">
                 <p class="small text-muted mb-2">
-                    Each zone is held out from training to test cross-crop transfer (limited by having only 4 distinct sectors).
+                    Each zone is completely excluded during training to measure cross-crop transfer across only 4 distinct sectors. Ridge 8f improves substantially over baseline 10f HistGB in Zones 4 &amp; 5 (3.141% &rarr; 2.100%, 3.015% &rarr; 2.141%), though R&sup2; stays modest (0.3412 / 0.2956) due to disjoint moisture ranges.
                 </p>
                 <div class="table-responsive">
                     <table class="table table-sm table-clean mb-0">
-                        <thead><tr><th>Held-Out Zone</th><th>Train / Test</th><th>RMSE</th><th>Pers. RMSE</th><th>Skill</th><th>Bal. Acc.</th></tr></thead>
+                        <thead><tr><th>Held-Out Zone</th><th>Train / Test</th><th>RMSE</th><th>Pers. RMSE</th><th>MAE</th><th>R&sup2;</th><th>Delta R&sup2;</th><th>Skill</th></tr></thead>
                         <tbody>
                             {% for row in training_summary.loso_validation %}
                             <tr>
@@ -209,8 +314,10 @@
                                 <td>{{ row.train_rows|intcomma }} / {{ row.test_rows|intcomma }}</td>
                                 <td>{{ row.metrics.rmse }}%</td>
                                 <td class="text-muted">{{ row.metrics.persistence_rmse }}%</td>
+                                <td>{{ row.metrics.mae }}%</td>
+                                <td>{{ row.metrics.r2 }}</td>
+                                <td>{{ row.metrics.delta_r2 }}</td>
                                 <td class="text-success fw-semibold">+{{ row.metrics.persistence_skill_pct }}%</td>
-                                <td>{{ row.metrics.alert_balanced_accuracy|default:"—" }}</td>
                             </tr>
                             {% endfor %}
                         </tbody>

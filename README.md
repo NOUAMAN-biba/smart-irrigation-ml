@@ -15,7 +15,7 @@ Projet académique de **Machine Learning**, **Deep Learning** et **planification
    - Prédire dès le jour **J** si le jour **J+1** présentera un **fort déficit hydrique climatique** ($ET_0 - P \ge 4.279\ \text{mm/jour}$, seuil médian calculé uniquement sur `Train 2018–2023`).
    - Comparer de façon équitable (même séparation chronologique purgée, `TimeSeriesSplit(n_splits=5)` sur `Train`, zéro fuite vers `Test`) : **Persistance**, **Régression Logistique**, **Random Forest**, **HistGradientBoosting** et **MLPClassifier** (première approche de Deep Learning tabulaire).
 2. **Plateforme Web Django & Module ML expérimental (`apps/`, `config/`, `ml/`) :**
-   - **Module A — Italie (`Arnesano`, Mendeley)** : régression d'humidité du sol à 24 h sur 10 variables rétrospectives (`Ridge`, `Random Forest`, `HistGradientBoosting`, `XGBoost`), artefacts pré-entraînés dans `ml/artifacts/` et rapports dans `ml/reports/`.
+   - **Module A — Italie (`Arnesano`, Mendeley)** : régression d'humidité du sol à 24 h sur **8 variables rétrospectives Phase A** (modèle de production validé : **`Ridge Regression`, `alpha=100.0`** ; comparé à `Random Forest`, `HistGradientBoosting`, `XGBoost` et aux archives `32f`/`10f`), seuil agronomique `MADP` séparé post-prédiction, artefacts dans `ml/artifacts/` et rapports dans `ml/reports/`.
    - **Module B — Maroc (`Marrakech`, NASA POWER)** : calcul physique journalier FAO-56 ($ET_0 / ET_c$, `ml/morocco/eto.py`) et estimation climatique des besoins en eau (sans jamais fusionner les deux jeux de données).
 
 ---
@@ -36,8 +36,8 @@ smart-irrigation-ml/
 │   ├── evaluation/                           # Métriques et splits chronologiques purgés
 │   ├── morocco/eto.py                        # Calcul FAO-56 Penman-Monteith (Marrakech)
 │   ├── processed/marrakech_eto_daily.csv     # Série ET0 + déficit climatique précalculée (versionnée)
-│   ├── artifacts/*.joblib                    # Modèles de régression pré-entraînés (Arnesano, Italie)
-│   └── reports/*.json                        # Résultats sauvegardés (production 10f & ablation Phase A 8f)
+│   ├── artifacts/*.joblib                    # Modèles 8f Phase A (production validée : Ridge 8f ; comparatifs RF/HGB/XGB)
+│   └── reports/*.json                        # Résultats (Phase A 8f active, références 32f & 10f archivées, ablation Phase A/B)
 ├── apps/, config/, static/, templates/, manage.py  # Plateforme web Django (optionnelle pour le notebook)
 ├── docs/
 │   ├── DATASET_REPORT.md                     # Audit détaillé des jeux de données

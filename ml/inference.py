@@ -1,4 +1,4 @@
-"""Strict 10-feature inference, 3-tier irrigation decision logic, and real sample loader."""
+"""Strict 8-feature inference, separated MADP 3-tier decision logic, and real sample loader."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import pandas as pd
 
 from ml import config as cfg
 from ml.evaluation.metrics import map_moisture_to_agronomic_class
-from ml.ood import assess_ood
+from ml.ood import PHASE_A_TRAIN_OOD_REFERENCE, assess_ood
 
 # Forecast uncertainty margin derived from verified test RMSE (~1.0%)
 FORECAST_UNCERTAINTY_BELOW = 1.0
@@ -209,7 +209,7 @@ def get_historical_test_samples(sector: int, limit: int = 12) -> list[dict[str, 
 
 
 def load_historical_feature_row(sector: int, timestamp_str: str) -> tuple[dict[str, float], float]:
-    """Return the exact 10-feature dict and actual target_mean_24h for a real observation."""
+    """Return the active model feature dict (8 features) and actual target_mean_24h for a real observation."""
     df = _load_clean_dataset_cached()
     match = df[(df["sector"] == sector) & (df["ts"] == timestamp_str)]
     if match.empty:
@@ -278,12 +278,40 @@ def validate_feature_vector(
     return cleaned
 
 
+def _resolve_agronomic_madp(
+    sector: int,
+    cleaned: dict[str, float],
+    inputs: dict[str, Any],
+    madp_threshold: float | None,
+) -> float:
+    """Resolve the post-prediction agronomic MADP decision threshold without passing it to ML."""
+    raw = madp_threshold
+    if raw is None and "madp" in cleaned:
+        return float(cleaned["madp"])
+    if raw is None and "madp" in inputs and not _is_missing_input(inputs["madp"]):
+        raw = inputs["madp"]
+    if raw is None:
+        return float(cfg.SECTOR_METADATA[sector]["MADP"])
+
+    if isinstance(raw, (bool, np.bool_)):
+        raise ValueError(f"Agronomic MADP threshold must be numeric (got bool {raw!r}).")
+    try:
+        val = float(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Agronomic MADP threshold must be numeric (got {raw!r}).") from exc
+    lo, hi = BOUNDED_FEATURE_RULES["madp"]
+    if not math.isfinite(val) or val < lo or val > hi:
+        raise ValueError(f"Agronomic MADP threshold {val} is outside valid physical range [{lo}, {hi}].")
+    return val
+
+
 def predict_24h_moisture(
     sector: int,
     inputs: dict[str, Any],
     model_key: str | None = None,
     actual_moisture_24h: float | None = None,
     source_timestamp: str | None = None,
+    madp_threshold: float | None = None,
 ) -> dict[str, Any]:
     """Predict 24-hour mean soil moisture (%) and 3-tier irrigation action."""
     if isinstance(sector, bool) or not isinstance(sector, (int, np.integer)) or int(sector) not in cfg.TRAINING_SECTORS:
@@ -295,7 +323,13 @@ def predict_24h_moisture(
 
     expected_features: list[str] = list(bundle["features"])
     cleaned = validate_feature_vector(inputs, expected_features)
-    ood_report = assess_ood(cleaned, sector=sector, expected_features=expected_features)
+    ood_reference = PHASE_A_TRAIN_OOD_REFERENCE if len(expected_features) == 8 else None
+    ood_report = assess_ood(
+        cleaned,
+        sector=sector,
+        expected_features=expected_features,
+        reference=ood_reference,
+    )
 
     frame = pd.DataFrame([[cleaned[col] for col in expected_features]], columns=expected_features)
     pred_delta = float(bundle["pipeline"].predict(frame)[0])
@@ -303,7 +337,7 @@ def predict_24h_moisture(
     pred_moisture = float(np.clip(soil_moisture + pred_delta, 0.0, 100.0))
 
     meta = cfg.SECTOR_METADATA[sector]
-    madp_val = float(cleaned["madp"])
+    madp_val = _resolve_agronomic_madp(sector, cleaned, inputs, madp_threshold)
     cls_id = map_moisture_to_agronomic_class(pred_moisture, meta["soil_model"])
     cls_label = cfg.AGRONOMIC_CLASSES.get(cls_id, "Unknown")
 

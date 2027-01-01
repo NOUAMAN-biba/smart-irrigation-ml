@@ -8,6 +8,7 @@ from django.views.decorators.http import require_GET, require_POST
 from apps.datasets.models import DatasetSource
 from apps.datasets.services import get_latest_inspection_summary
 from ml import config as ml_cfg
+from ml.inference import get_training_summary
 
 
 def _build_dataset_charts(summary: dict) -> dict:
@@ -41,6 +42,7 @@ def overview(request):
     context = {
         "active_page": "datasets",
         "inspection_run": run,
+        "training_summary": get_training_summary(),
         "sources": sources,
         "mendeley": summary["mendeley"],
         "nasa": summary["nasa_power"],

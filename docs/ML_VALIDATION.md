@@ -1,29 +1,33 @@
 # Validation Scientifique du Module Machine Learning
 
-**Branche :** `feature/ml-validation`  
-**Portée :** Prévision d'humidité du sol à 24 h sur données expérimentales italiennes (Arnesano, Apulie)  
-**Statut de déploiement :** Le modèle à **10 features** (`ml/artifacts/*.joblib`, `HistGradientBoostingRegressor`) reste le **modèle de production provisoire** afin de préserver le contrat d'entrée Django existant ; la configuration **`no_madp_no_flow_rate` (Ridge Regression — 8 features)** est retenue comme **candidate scientifique** pour une future migration d'intégration séparée.  
+**Branche :** `feature/phase-a-ridge-8f-migration` (suite de `feature/ml-validation`)
+
+**Portée :** Prévision d'humidité du sol à 24 h sur données expérimentales italiennes (Arnesano, Apulie)
+
+**Statut de déploiement :** La migration contrôlée (**Stratégie B**) vers **Phase A + Ridge Regression (`alpha=100.0`, 8 features — `no_madp_no_flow_rate`)** est désormais effective en production (`ml/artifacts/ridge_regression.joblib`, `ml/reports/training_summary.json`). Les anciens artefacts 10 features (`HistGradientBoostingRegressor` baseline) et leur rapport sont archivés de façon non destructive dans `ml/backups/baseline_10f/` ainsi que dans `ml/reports/reference_10_features_summary.json` (aux côtés de `reference_32_features_summary.json` et `ablation_and_validation.json`). Les trois modèles ensemblistes (`HistGradientBoosting`, `Random Forest`, `XGBoost`) présents dans `ml/artifacts/` à 8 features sont uniquement des ré-entraînements comparatifs à hyperparamètres réutilisés, sans nouvelle recherche dédiée à 8 features.
+
 **Statut géographique :** **Aucune validation terrain au Maroc n'a été réalisée.** Les données italiennes et les données météorologiques marocaines NASA POWER ne sont jamais mélangées.
 
 ---
 
-## 1. Les 10 features initiales et leur signification
+## 1. Des 10 features initiales aux 8 features de production (Phase A)
 
-Les modèles provisoires actuels (`ml/artifacts/*.joblib`) prédisent la variation résiduelle à 24 h ($\Delta SM_{24h} = \text{target\_mean\_24h} - SM_t$) et reconstruisent l'humidité prévue via $\widehat{SM}_{24h} = \text{clip}(SM_t + \widehat{\Delta SM}_{24h}, 0, 100)$.  
-Toutes les variables dynamiques sont strictement rétrospectives ($\le t$) afin d'exclure toute fuite future (`water_vol_to_24h` et `real_moisture_delta` sont interdits).
+Les modèles actifs (`ml/artifacts/*.joblib`) prédisent la variation résiduelle sur la fenêtre future stricte $(t,\, t+24\text{h}]$ ($\Delta SM_{24h} = \text{target\_mean\_24h} - SM_t$) et reconstruisent l'humidité prévue via $\widehat{SM}_{24h} = \text{clip}(SM_t + \widehat{\Delta SM}_{24h}, 0, 100)$.
 
-| # | Nom technique (`MODEL_FEATURES`) | Libellé corrigé (`MODEL_FEATURE_SPECS`) | Formule / Définition exacte | Unité | Rôle / Provenance |
-|---:|---|---|---|---|---|
-| 1 | `soil_moisture` | Current Soil Moisture | $SM(t)$ nettoyée, interpolée ($\le 20$ min), écrêtée $\le 100$ | `%` | État hydrique courant (sonde `SUT0000n`) |
-| 2 | `sm_change_past_24h` | Current vs. 24h Mean Moisture | $SM(t) - \overline{SM}_{[t-24\text{h},\,t]}$ (sur 144 pas de 10 min) | `%` | Écart à la moyenne mobile 24 h *(et non une différence simple $SM_t - SM_{t-24\text{h}}$)* |
-| 3 | `sm_change_past_6h` | Current vs. 6h Mean Moisture | $SM(t) - \overline{SM}_{[t-6\text{h},\,t]}$ (sur 36 pas de 10 min) | `%` | Écart à la moyenne mobile 6 h *(idem)* |
-| 4 | `water_vol_past_24h` | Past 24h Irrigation | $\sum_{\tau \in [t-24\text{h},\,t]} \text{liters\_total}(\tau)$ | `L` | Volume appliqué (durée vanne $\times$ débit secteur) |
-| 5 | `hours_since_last_irrigation` | Hours Since Irrigation | $\min(240,\ (t - t_{\text{dernière\_irrigation}}) / 3600)$ | `h` | Temps écoulé depuis la dernière irrigation ($\le 240$ h) |
-| 6 | `weather_temp` | Air Temperature | Température air à 2 m (`temperature_2m`) | `°C` | Réanalyse horaire Open-Meteo ERA5 (Arnesano) |
-| 7 | `weather_radiation` | Solar Radiation | Rayonnement solaire direct (`direct_radiation`) | `W/m²` | Réanalyse horaire Open-Meteo ERA5 (Arnesano) |
-| 8 | `ec` | Soil EC (Optional) | Conductivité électrique filtrée $\in [0, 1000]$ (sinon `NaN`) | `µS/cm` | Sonde `SNPK0000n_CE` ; imputée par médiane Train (`197.0 µS/cm`) |
-| 9 | `madp` | MADP Trigger Threshold | Seuil de déclenchement statique par secteur (`40`, `70`, `80`) | `%` | Paramètre statique du secteur *(supprimé dans la candidate 8f)* |
-| 10 | `flow_rate` | Emitter Flow Rate | Débit nominal secteur (`1.1` en Z1/Z2/Z4 ; `0.4` en Z5) | `L/min` | Paramètre hydraulique statique *(supprimé dans la candidate 8f)* |
+Toutes les variables dynamiques sont strictement rétrospectives ($\le t$) avec une couverture minimale de `50%` (`72` pas sur 24 h, `18` pas sur 6 h) afin d'exclure toute fuite future (`water_vol_to_24h` et `real_moisture_delta` sont interdits). Les paramètres statiques sectoriels `madp` et `flow_rate` (`LEGACY_10_FEATURES`) ne font **plus** partie des entrées ML : `MADP` intervient exclusivement en aval comme règle agronomique de décision.
+
+| # | Nom technique | Libellé (`MODEL_FEATURE_SPECS`) | Formule / Définition exacte | Unité | Rôle / Provenance | Statut 8f |
+|---:|---|---|---|---|---|---|
+| 1 | `soil_moisture` | Current Soil Moisture | $SM(t)$ nettoyée `[0,115]`, écrêtée $\le 100$ | `%` | État hydrique courant (`SUT0000n`) | **Actif** |
+| 2 | `sm_change_past_24h` | Current vs. 24h Mean Moisture | $SM(t) - \overline{SM}_{[t-24\text{h},\,t]}$ (`min_periods=72`) | `%` | Écart à la moyenne mobile 24 h | **Actif** |
+| 3 | `sm_change_past_6h` | Current vs. 6h Mean Moisture | $SM(t) - \overline{SM}_{[t-6\text{h},\,t]}$ (`min_periods=18`) | `%` | Écart à la moyenne mobile 6 h | **Actif** |
+| 4 | `water_vol_past_24h` | Past 24h Irrigation | $\sum_{\tau \in [t-24\text{h},\,t]} \text{liters\_total}(\tau)$ | `L` | Volume appliqué (débit Z5 corrigé à `0.4 L/min`) | **Actif** |
+| 5 | `hours_since_last_irrigation` | Hours Since Irrigation | $\min(240,\ (t - t_{\text{dernière\_irrigation}}) / 3600)$ | `h` | Temps écoulé depuis la dernière irrigation | **Actif** |
+| 6 | `weather_temp` | Air Temperature | Température air à 2 m (`temperature_2m`) | `°C` | Réanalyse horaire Open-Meteo ERA5 (Arnesano) | **Actif** |
+| 7 | `weather_radiation` | Solar Radiation | Rayonnement solaire direct (`direct_radiation`) | `W/m²` | Réanalyse horaire Open-Meteo ERA5 (Arnesano) | **Actif** |
+| 8 | `ec` | Soil EC (Optional) | Conductivité électrique filtrée $\in [0, 1000]$ (sinon `NaN`) | `µS/cm` | Imputée par médiane Train Phase A (`194.0 µS/cm`) | **Actif** |
+| 9 | `madp` | MADP Trigger Threshold | Seuil statique par secteur (`40`, `70`, `80`) | `%` | Conservé uniquement dans `SECTOR_METADATA` / logique post-prédiction | **Exclu du ML** |
+| 10 | `flow_rate` | Emitter Flow Rate | Débit nominal secteur (`1.1` en Z1/Z2/Z4 ; `0.4` en Z5) | `L/min` | Variable proxy statique supprimée par ablation | **Exclu du ML** |
 
 ---
 
@@ -143,25 +147,21 @@ L'expérience complète a été exécutée sans écraser les modèles de product
 ## 6. Contrôles hors distribution (OOD — `ml/ood.py`)
 
 ### Principe et provenance stricte sans fuite
-- Le module [`ml/ood.py`](../ml/ood.py) définit `BASELINE_TRAIN_OOD_REFERENCE` et `compute_training_ood_reference(train_df)` calculés **exclusivement sur le split d'entraînement** (`ts <= 2025-08-15 19:10:00`, `n=16 206`), sans jamais consulter `Val` ni `Test`.
-- La fonction `predict_24h_moisture()` dans [`ml/inference.py`](../ml/inference.py) préserve **l'intégralité des 21 clés existantes** attendues par Django et ajoute uniquement deux champs additifs :
-  - `ood_status` : `"in_distribution"` | `"near_boundary"` | `"out_of_distribution"`
-  - `ood_warnings` : `list[str]` (vide si `in_distribution`)
+- Le module [`ml/ood.py`](../ml/ood.py) utilise désormais par défaut **`PHASE_A_TRAIN_OOD_REFERENCE`** (calculée exclusivement sur le split d'entraînement Phase A `ts <= 2025-08-15 19:10:00`, `n=13 429`, médiane `ec = 194.0 µS/cm`, sans fuite vers `Val` ni `Test`), tout en conservant `BASELINE_TRAIN_OOD_REFERENCE` et `compute_training_ood_reference(train_df)` pour comparaison historique.
+- La fonction `predict_24h_moisture()` dans [`ml/inference.py`](../ml/inference.py) préserve **l'intégralité des 21 clés existantes plus les 2 champs OOD (23 clés au total)**, applique le contrôle OOD Phase A sur les **8 features ML**, et résout le seuil agronomique `MADP` en aval via `madp_threshold` ou `SECTOR_METADATA[sector]["MADP"]`.
 
-### Seuils empiriques issus de `Baseline Train` (`n=16 206`)
+### Seuils empiriques actifs issus de `Phase A Train` (`n=13 429`)
 
 | Variable | Type | Support Train `[min, max]` | Cœur `[p01, p99]` | Catégories connues / Règles |
 |---|---|---:|---:|---|
-| `soil_moisture` | Continue | `[7.00, 100.00] %` | `[18.00, 92.50] %` | Vérifie aussi `[sm_min, sm_max]` du secteur |
-| `sm_change_past_24h` | Continue | `[-30.12, +30.76] %` | `[-13.31, +16.30] %` | Alerte queue hors `[p01, p99]`, OOD hors `[min, max]` |
-| `sm_change_past_6h` | Continue | `[-21.67, +33.03] %` | `[-12.36, +16.27] %` | Idem |
-| `water_vol_past_24h` | Continue | `[0.00, 583.00] L` | `[0.00, 368.50] L` | Queue si `> 368.5 L`, OOD si `> 583.0 L` |
+| `soil_moisture` | Continue | `[7.00, 100.00] %` | `[18.00, 89.36] %` | Vérifie aussi `[sm_min, sm_max]` du secteur |
+| `sm_change_past_24h` | Continue | `[-23.0926, +30.5547] %` | `[-11.8599, +15.5196] %` | Alerte queue hors `[p01, p99]`, OOD hors `[min, max]` |
+| `sm_change_past_6h` | Continue | `[-21.6665, +27.8571] %` | `[-12.1781, +14.9832] %` | Idem |
+| `water_vol_past_24h` | Continue | `[0.00, 506.00] L` | `[0.00, 231.00] L` | Queue si `> 231.0 L`, OOD si `> 506.0 L` |
 | `hours_since_last_irrigation` | Continue | `[0.00, 240.00] h` | `[0.00, 240.00] h` | Plafonnée à `240 h` |
-| `weather_temp` | Continue | `[3.32, 41.285] °C` | `[11.10, 37.24] °C` | OOD si `> 41.285 °C` (fréquent l'été au Maroc) ou `< 3.32 °C` |
-| `weather_radiation` | Continue | `[0.00, 813.33] W/m²` | `[0.00, 783.64] W/m²` | **ERA5 `direct_radiation` uniquement** (non équivalent à NASA POWER all-sky) |
-| `ec` | Continue | `[15.00, 956.33] µS/cm` | `[21.00, 452.00] µS/cm` | Manquante autorisée (`3.31%` Train → médiane `197.0 µS/cm`, statut `near_boundary`) |
-| `madp` | Discrète | — | — | `{40.0, 70.0, 80.0}` (sinon OOD ; décalage secteur → `near_boundary`) |
-| `flow_rate` | Discrète | — | — | `{0.4, 1.1} L/min` (sinon OOD ; décalage secteur → `near_boundary`) |
+| `weather_temp` | Continue | `[9.1925, 41.285] °C` | `[13.4208, 37.3725] °C` | OOD si `> 41.285 °C` (fréquent l'été au Maroc) ou `< 9.1925 °C` |
+| `weather_radiation` | Continue | `[0.00, 813.325] W/m²` | `[0.00, 782.0333] W/m²` | **ERA5 `direct_radiation` uniquement** (non équivalent à NASA POWER all-sky) |
+| `ec` | Continue | `[15.00, 515.00] µS/cm` | `[20.00, 428.00] µS/cm` | Manquante autorisée (`1.62%` Train → médiane `194.0 µS/cm`, statut `near_boundary`) |
 | Contexte optionnel | Catégorie | — | — | `sector ∈ {1,2,4,5}`, `soil_model ∈ {TOMATO,ZUCCHINI,BLUEBERRY}_SOIL`, `weather_source ∈ {open_meteo_era5}`, `region` = Arnesano/Italie |
 
 ### Limites des seuils OOD (avertissement obligatoire)
@@ -179,5 +179,7 @@ L'expérience complète a été exécutée sans écraser les modèles de product
    - Le fichier NASA POWER (`2 922` jours) ne contient aucune mesure d'humidité du sol, d'EC, de pH, ni de vanne d'irrigation. Le module marocain repose donc uniquement sur le bilan climatique FAO-56 ($ET_0 / ET_c$) et non sur le modèle ML.
 3. **Artéfacts de reconstruction d'actuateurs (Mendeley) :**
    - Dans `01_raw_data/raw_actuators.csv`, `80.9%` des états de vanne sont reconstruits/inférés par la plateforme IoT, et les volumes d'eau reposent sur des débits nominaux (`1.1` / `0.4 L/min`) plutôt que sur des compteurs volumétriques physiques.
-4. **Prochaine étape requise avant migration 8 features :**
-   - Aucune migration vers 8 features n'a été appliquée en production (`ml/artifacts/*.joblib` restent à 10 features). Elle devra faire l'objet d'une phase dédiée coordonnée avec l'adaptation du formulaire Django (`/irrigation/`).
+4. **Reproductibilité vérifiée de la migration vers 8 features (`feature/phase-a-ridge-8f-migration`) :**
+   - `ml/train.py` reconstruit exactement `32 238` lignes (`Z1=7 222`, `Z2=8 333`, `Z4=8 914`, `Z5=7 769`) et utilise `fixed_window_chronological_split` (`13 429` Train / `3 186` Val / `4 431` Test).
+   - La comparaison entre `ml/reports/training_summary.json` fraîchement entraîné et `ablation_and_validation.json` (`no_madp_no_flow_rate`) est **exacte au millième près** sur tous les indicateurs de `Ridge 8f` (`Train=1.850%`, `Val=0.504%`, `Test=1.019%`, `MAE=0.544%`, `Delta R²=0.9298`, `Skill=+73.5%`, et LOSO `0.902% / 0.481% / 2.100% / 2.141%`) ainsi que sur les 3 modèles comparatifs à hyperparamètres réutilisés (`Random Forest`, `HistGradientBoosting`, `XGBoost`).
+   - Seul `Ridge Regression (L2 Baseline, alpha=100.0)` est le modèle de production scientifiquement validé sur 8 features ; les pages `/`, `/irrigation/`, `/datasets/` et `/evaluation/` distinguent désormais clairement la progression `32f → 10f → 8f`, le seuil agronomique `MADP` hors ML, le module italien ML et le module marocain FAO-56.

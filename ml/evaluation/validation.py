@@ -17,8 +17,9 @@ DOMAIN_TRANSFER_SAFEGUARDS = [
     {
         "title": "Zero Forward-Looking Feature Leakage",
         "detail": (
-            "All 10 selected inputs (soil moisture, 6h/24h moisture trends, past 24h water, "
-            "hours since irrigation, temperature, radiation, EC, MADP, flow rate) use strictly t or earlier observations."
+            "All 8 selected inputs (soil moisture, 6h/24h moisture trends, past 24h water, "
+            "hours since irrigation, temperature, radiation, EC) use strictly t or earlier observations; "
+            "static sector MADP and flow_rate proxies are excluded from ML inputs."
         ),
     },
     {

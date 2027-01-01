@@ -1,4 +1,4 @@
-/* Evaluation Chart.js visualizations comparing 32-feature vs 10-feature models */
+/* Evaluation Chart.js visualizations comparing 32f -> 10f -> Phase A 8f models */
 
 document.addEventListener("DOMContentLoaded", () => {
     const node = document.getElementById("eval-charts-data");
@@ -20,16 +20,22 @@ document.addEventListener("DOMContentLoaded", () => {
                 labels: payload.comparison.labels,
                 datasets: [
                     {
-                        label: "Original 32-Feature RMSE (%)",
+                        label: "Baseline 32-Feature RMSE (%)",
                         data: payload.comparison.rmse_32,
-                        backgroundColor: "rgba(150, 165, 158, 0.70)",
-                        borderRadius: 5,
+                        backgroundColor: "rgba(165, 175, 170, 0.60)",
+                        borderRadius: 4,
                     },
                     {
-                        label: "Reduced 10-Feature RMSE (%)",
+                        label: "Baseline 10-Feature RMSE (%)",
                         data: payload.comparison.rmse_10,
-                        backgroundColor: "rgba(36, 92, 69, 0.88)",
-                        borderRadius: 5,
+                        backgroundColor: "rgba(189, 99, 47, 0.72)",
+                        borderRadius: 4,
+                    },
+                    {
+                        label: "Phase A 8-Feature RMSE (%)",
+                        data: payload.comparison.rmse_8,
+                        backgroundColor: "rgba(36, 92, 69, 0.90)",
+                        borderRadius: 4,
                     },
                 ],
             },

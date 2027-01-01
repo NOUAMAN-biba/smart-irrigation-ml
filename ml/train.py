@@ -1,4 +1,4 @@
-"""Controlled ML training, evaluation, LOSO, and artifact persistence (10 selected features)."""
+"""Controlled ML training, fixed chronological validation, LOSO, and artifact persistence (Phase A 8 features)."""
 
 from __future__ import annotations
 
@@ -14,21 +14,32 @@ from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, TimeSeries
 
 from ml import config as cfg
 from ml.evaluation import (
+    BASELINE_SPLIT_BOUNDS,
     assert_no_feature_leakage,
     compute_irrigation_evaluation,
-    purged_active_chronological_split,
+    fixed_window_chronological_split,
 )
 from ml.models import MODEL_REGISTRY
 from ml.morocco import compute_marrakech_eto_series
 from ml.preprocessing import build_clean_training_dataset
 
 
+def _load_json_report(path) -> dict[str, Any] | None:
+    """Load an archived JSON summary report if present."""
+    if not path.exists():
+        return None
+    with path.open("r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
 def _load_reference_32_summary() -> dict[str, Any] | None:
     """Load the archived 32-feature benchmark report if present."""
-    if not cfg.REFERENCE_32_REPORT_JSON.exists():
-        return None
-    with cfg.REFERENCE_32_REPORT_JSON.open("r", encoding="utf-8") as handle:
-        return json.load(handle)
+    return _load_json_report(cfg.REFERENCE_32_REPORT_JSON)
+
+
+def _load_reference_10_summary() -> dict[str, Any] | None:
+    """Load the archived 10-feature baseline benchmark report if present."""
+    return _load_json_report(cfg.REFERENCE_10_REPORT_JSON)
 
 
 def _tune_and_fit(spec_key: str, X_train: pd.DataFrame, y_train_delta: pd.Series) -> tuple[Any, dict[str, Any]]:
@@ -153,18 +164,24 @@ def run_loso_validation(
     return loso_rows
 
 
-def _build_reference_32_comparison(ref_summary: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Extract compact 32-feature benchmark stats for direct side-by-side comparison."""
+def _build_reference_stage_comparison(
+    ref_summary: dict[str, Any] | None,
+    feature_count: int,
+) -> dict[str, Any] | None:
+    """Extract compact historical benchmark stats (32f or 10f) for multi-stage comparison."""
     if not ref_summary:
         return None
     best_key = ref_summary.get("best_model_key", "gradient_boosting")
-    best_32 = next((m for m in ref_summary.get("models", []) if m["model_key"] == best_key), None)
+    best_entry = next((m for m in ref_summary.get("models", []) if m["model_key"] == best_key), None)
     return {
-        "feature_count": len(cfg.LEGACY_32_FEATURES),
+        "feature_count": feature_count,
+        "dataset_rows": ref_summary.get("dataset_summary", {}).get("total_clean_rows"),
         "best_model_key": best_key,
-        "best_display_name": best_32["display_name"] if best_32 else best_key,
-        "best_val_metrics": best_32.get("val_metrics") if best_32 else None,
-        "best_test_metrics": best_32.get("test_metrics") if best_32 else None,
+        "best_display_name": best_entry["display_name"] if best_entry else best_key,
+        "best_val_metrics": best_entry.get("val_metrics") if best_entry else None,
+        "best_test_metrics": best_entry.get("test_metrics") if best_entry else None,
+        "best_loso_validation": ref_summary.get("loso_validation"),
+        "persistence_baseline_test": ref_summary.get("persistence_baseline_test"),
         "models": [
             {
                 "model_key": m["model_key"],
@@ -182,24 +199,27 @@ def _build_reference_32_comparison(ref_summary: dict[str, Any] | None) -> dict[s
 
 
 def run_training_pipeline(reuse_existing_hyperparams: bool = True) -> dict[str, Any]:
-    """Build clean dataset, compute Marrakech ET0, train reduced 10-feature models, and evaluate."""
+    """Build Phase A dataset, compute Marrakech ET0, train 8-feature models on fixed splits, and evaluate."""
     assert_no_feature_leakage(cfg.MODEL_FEATURES, allow_known_schedule=False)
 
-    ref_summary = _load_reference_32_summary()
+    ref_32_summary = _load_reference_32_summary()
+    ref_10_summary = _load_reference_10_summary()
     existing_params: dict[str, dict[str, Any]] = {}
-    if reuse_existing_hyperparams and ref_summary:
-        existing_params = {
-            m["model_key"]: m["best_params"]
-            for m in ref_summary.get("models", [])
-            if "best_params" in m
-        }
+    if reuse_existing_hyperparams:
+        param_source = ref_10_summary or ref_32_summary
+        if param_source:
+            existing_params = {
+                m["model_key"]: m["best_params"]
+                for m in param_source.get("models", [])
+                if "best_params" in m
+            }
 
-    # 1. Build clean Italian training tables & Marrakech ET0 series
+    # 1. Build clean Phase A Italian training table & Marrakech ET0 series
     full_df = build_clean_training_dataset()
     eto_df = compute_marrakech_eto_series()
 
-    # 2. Purged chronological active-season split (zero 24h target overlap)
-    train_df, val_df, test_df = purged_active_chronological_split(full_df)
+    # 2. Fixed 24h-purged chronological splits (13,429 train / 3,186 val / 4,431 test) aligned with ablation
+    train_df, val_df, test_df = fixed_window_chronological_split(full_df)
     X_train, y_train_delta = train_df[cfg.MODEL_FEATURES], train_df["target_delta_24h"]
     X_val, y_val_delta = val_df[cfg.MODEL_FEATURES], val_df["target_delta_24h"]
     X_test = test_df[cfg.MODEL_FEATURES]
@@ -211,7 +231,7 @@ def run_training_pipeline(reuse_existing_hyperparams: bool = True) -> dict[str, 
     fitted_bundles: dict[str, tuple[Any, dict[str, Any]]] = {}
 
     for key, spec in MODEL_REGISTRY.items():
-        print(f"[train] Fitting {key} on {len(cfg.MODEL_FEATURES)} selected features...", flush=True)
+        print(f"[train] Fitting {key} on {len(cfg.MODEL_FEATURES)} Phase A features...", flush=True)
         fitted_pipe, used_params = _fit_with_existing_config(
             key, X_train, y_train_delta, existing_params
         )
@@ -230,6 +250,13 @@ def run_training_pipeline(reuse_existing_hyperparams: bool = True) -> dict[str, 
             sec_pred = grp["soil_moisture"].to_numpy() + fitted_pipe.predict(grp[cfg.MODEL_FEATURES])
             per_sector[str(int(sec))] = compute_irrigation_evaluation(grp, sec_pred)
 
+        is_validated_8f_candidate = key == "ridge_regression"
+        hyperparam_status = (
+            "validated_8f_ablation"
+            if is_validated_8f_candidate
+            else "reused_baseline_params_comparative"
+        )
+
         artifact_path = cfg.ML_ARTIFACTS_DIR / f"{key}.joblib"
         bundle = {
             "model_key": key,
@@ -238,8 +265,11 @@ def run_training_pipeline(reuse_existing_hyperparams: bool = True) -> dict[str, 
             "target_mode": "residual_delta",
             "features": list(cfg.MODEL_FEATURES),
             "best_params": used_params,
+            "hyperparameter_validation": hyperparam_status,
             "pipeline": fitted_pipe,
-            "trained_on": "Arnesano, Italy (Merged Clean Zones 1, 2, 4, 5 — 10 Selected Features)",
+            "trained_on": (
+                f"Arnesano, Italy (Phase A Clean Grid Zones 1, 2, 4, 5 — {len(cfg.MODEL_FEATURES)} Selected Features)"
+            ),
             "validated_for_morocco": False,
         }
         joblib.dump(bundle, artifact_path)
@@ -250,6 +280,8 @@ def run_training_pipeline(reuse_existing_hyperparams: bool = True) -> dict[str, 
             "family": spec.family,
             "estimator_name": spec.estimator_name,
             "best_params": used_params,
+            "hyperparameter_validation": hyperparam_status,
+            "is_scientifically_validated_8f": is_validated_8f_candidate,
             "train_metrics": train_metrics,
             "val_metrics": val_metrics,
             "test_metrics": test_metrics,
@@ -272,17 +304,29 @@ def run_training_pipeline(reuse_existing_hyperparams: bool = True) -> dict[str, 
     pers_test = compute_irrigation_evaluation(test_df, test_df["soil_moisture"].to_numpy())
     loso_results = run_loso_validation(full_df, best_key, fold_params=best_entry["best_params"])
 
+    sector_counts = {str(int(s)): int(c) for s, c in full_df.groupby("sector").size().items()}
+
     summary = {
         "trained_at_utc": datetime.now(timezone.utc).isoformat(),
+        "pipeline_version": "phase_a_ridge_8f",
+        "ablation_source": "ml/reports/ablation_and_validation.json (no_madp_no_flow_rate)",
+        "split_bounds": dict(BASELINE_SPLIT_BOUNDS),
         "feature_reduction": {
             "original_feature_count": len(cfg.LEGACY_32_FEATURES),
+            "baseline_10f_feature_count": len(cfg.LEGACY_10_FEATURES),
             "selected_feature_count": len(cfg.MODEL_FEATURES),
             "selected_features": list(cfg.MODEL_FEATURES),
-            "selection_criterion": "Validation-only permutation importance & collinearity pruning (never using test set)",
+            "excluded_static_features": ["madp", "flow_rate"],
+            "selection_criterion": (
+                "Phase A strict temporal cleaning + validation-only 4-way ablation removing "
+                "static sector proxies (MADP used post-prediction for threshold rule; flow_rate dropped)"
+            ),
         },
-        "reference_32_features": _build_reference_32_comparison(ref_summary),
+        "reference_32_features": _build_reference_stage_comparison(ref_32_summary, len(cfg.LEGACY_32_FEATURES)),
+        "reference_10_features": _build_reference_stage_comparison(ref_10_summary, len(cfg.LEGACY_10_FEATURES)),
         "dataset_summary": {
             "total_clean_rows": int(len(full_df)),
+            "sector_row_counts": sector_counts,
             "active_season_cutoff": cfg.ACTIVE_SEASON_CUTOFF,
             "train_rows": int(len(train_df)),
             "val_rows": int(len(val_df)),
@@ -318,10 +362,7 @@ def evaluate_existing_artifacts_and_loso() -> dict[str, Any]:
         raise FileNotFoundError(f"Missing training summary: {cfg.TRAINING_REPORT_JSON}")
 
     full_df = pd.read_csv(cfg.CLEAN_TRAINING_CSV)
-    train_df, val_df, test_df = purged_active_chronological_split(full_df)
-    X_train = train_df[cfg.MODEL_FEATURES]
-    X_val = val_df[cfg.MODEL_FEATURES]
-    X_test = test_df[cfg.MODEL_FEATURES]
+    train_df, val_df, test_df = fixed_window_chronological_split(full_df)
 
     with cfg.TRAINING_REPORT_JSON.open("r", encoding="utf-8") as handle:
         summary = json.load(handle)
@@ -333,10 +374,11 @@ def evaluate_existing_artifacts_and_loso() -> dict[str, Any]:
             raise FileNotFoundError(f"Missing saved artifact: {artifact}")
         bundle = joblib.load(artifact)
         pipe = bundle["pipeline"]
+        feat_cols = list(bundle.get("features") or cfg.MODEL_FEATURES)
 
-        train_pred = train_df["soil_moisture"].to_numpy() + pipe.predict(X_train)
-        val_pred = val_df["soil_moisture"].to_numpy() + pipe.predict(X_val)
-        test_pred = test_df["soil_moisture"].to_numpy() + pipe.predict(X_test)
+        train_pred = train_df["soil_moisture"].to_numpy() + pipe.predict(train_df[feat_cols])
+        val_pred = val_df["soil_moisture"].to_numpy() + pipe.predict(val_df[feat_cols])
+        test_pred = test_df["soil_moisture"].to_numpy() + pipe.predict(test_df[feat_cols])
 
         entry["train_metrics"] = compute_irrigation_evaluation(train_df, train_pred)
         entry["val_metrics"] = compute_irrigation_evaluation(val_df, val_pred)
@@ -347,7 +389,7 @@ def evaluate_existing_artifacts_and_loso() -> dict[str, Any]:
 
         per_sector = {}
         for sec, grp in test_df.groupby("sector"):
-            sec_pred = grp["soil_moisture"].to_numpy() + pipe.predict(grp[cfg.MODEL_FEATURES])
+            sec_pred = grp["soil_moisture"].to_numpy() + pipe.predict(grp[feat_cols])
             per_sector[str(int(sec))] = compute_irrigation_evaluation(grp, sec_pred)
         entry["per_sector_test"] = per_sector
 

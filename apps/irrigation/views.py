@@ -1,4 +1,4 @@
-"""Irrigation views separating Italy ML 10-feature forecasting from Morocco FAO-56 planning."""
+"""Irrigation views separating Italy ML 8-feature forecasting from Morocco FAO-56 planning."""
 
 from typing import Any
 import math
@@ -178,7 +178,7 @@ def _resolve_morocco_params(request) -> tuple[int, str, str, float, bool]:
 
 @require_http_methods(["GET", "POST"])
 def index(request):
-    """Render separated Italy ML 10-feature forecast & Morocco FAO-56 planning modules."""
+    """Render separated Italy ML 8-feature forecast & Morocco FAO-56 planning modules."""
     _, summary = get_latest_inspection_summary()
     eto_summary = get_marrakech_eto_summary()
     training_summary = get_training_summary()
@@ -208,14 +208,14 @@ def index(request):
         or default_ts
     )
 
-    best_default_model = training_summary.get("best_model_key") if training_summary else "gradient_boosting"
+    best_default_model = training_summary.get("best_model_key") if training_summary else "ridge_regression"
     selected_model_key = (
         request.POST.get("model_key")
         or request.GET.get("model_key")
         or best_default_model
     )
 
-    # Load exact 10-feature historical observation from clean_zones_1_2_4_5.csv when present
+    # Load exact 8-feature historical observation from clean_zones_1_2_4_5.csv when present
     feature_values: dict[str, Any] = {}
     actual_target_24h: float | None = None
     if historical_dataset_available and selected_ts:
@@ -270,7 +270,7 @@ def index(request):
                 sector=selected_id,
                 crop=ml_prediction["crop"],
                 model_key=ml_prediction["model_key"],
-                source_timestamp=ml_prediction["source_timestamp"] or "Custom 10-feature input",
+                source_timestamp=ml_prediction["source_timestamp"] or "Custom 8-feature input",
                 current_moisture=ml_prediction["current_moisture"],
                 predicted_moisture_24h=ml_prediction["predicted_moisture_24h"],
                 actual_moisture_24h=ml_prediction["actual_moisture_24h"],
@@ -406,6 +406,7 @@ def index(request):
     context = {
         "active_page": "irrigation",
         "ml_training_enabled": settings.ML_TRAINING_ENABLED,
+        "feature_count": len(ml_cfg.MODEL_FEATURES),
         "sectors": sectors,
         "selected_sector": selected_sector,
         "historical_samples": historical_samples,

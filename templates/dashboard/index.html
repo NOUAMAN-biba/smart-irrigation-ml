@@ -15,10 +15,10 @@
         <div class="card-clean kpi-tile h-100 d-flex align-items-center gap-3">
             <div class="kpi-icon kpi-icon-green"><i class="bi bi-cpu"></i></div>
             <div>
-                <div class="text-muted small">Best Model (10 Features)</div>
+                <div class="text-muted small">Best Model ({{ training_summary.feature_reduction.selected_feature_count|default:8 }} Features)</div>
                 {% if best_model %}
                     <div class="kpi-number">RMSE {{ best_model.rmse }}%</div>
-                    <div class="small text-success fw-semibold">+{{ best_model.persistence_skill_pct }}% vs baseline</div>
+                    <div class="small text-success fw-semibold">{{ best_model.display_name }} &middot; +{{ best_model.persistence_skill_pct }}% skill</div>
                 {% else %}
                     <div class="kpi-number fs-5">Not Trained</div>
                 {% endif %}
@@ -69,7 +69,7 @@
                     <span class="badge tag-italy">Arnesano, Italy</span>
                 </div>
                 <p class="small text-muted mb-3">
-                    24-hour moisture prediction using the 10-feature HistGradientBoosting model trained on Mendeley sensor telemetry.
+                    24-hour moisture prediction using the Phase A {{ training_summary.feature_reduction.selected_feature_count|default:8 }}-feature {{ best_model.display_name|default:"Ridge Regression" }} model trained on Arnesano, Italy telemetry (MADP separated into decision logic; not validated for Morocco).
                 </p>
             </div>
             <div>

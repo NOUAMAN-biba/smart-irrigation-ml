@@ -185,9 +185,8 @@ LEGACY_32_FEATURES = [
     "flow_rate",
 ]
 
-# Final scientifically reduced 10-feature set selected via validation-only ablation
-# (dropped 22 redundant, collinear, or zero/negative-importance features).
-MODEL_FEATURES = [
+# Archived 10-feature set from baseline prior to MADP/flow_rate ablation
+LEGACY_10_FEATURES = [
     "soil_moisture",
     "sm_change_past_24h",
     "sm_change_past_6h",
@@ -200,20 +199,32 @@ MODEL_FEATURES = [
     "flow_rate",
 ]
 
+# Final scientifically validated 8-feature set selected via Phase A + MADP/flow_rate ablation
+# (static MADP threshold separated into post-prediction decision logic; emitter flow_rate excluded).
+MODEL_FEATURES = [
+    "soil_moisture",
+    "sm_change_past_24h",
+    "sm_change_past_6h",
+    "water_vol_past_24h",
+    "hours_since_last_irrigation",
+    "weather_temp",
+    "weather_radiation",
+    "ec",
+]
+
 MODEL_FEATURE_SPECS = [
     {"name": "soil_moisture", "label": "Current Soil Moisture", "unit": "%", "min": 0.0, "max": 100.0, "step": "any", "required": True, "formula": "SM(t)"},
-    {"name": "sm_change_past_24h", "label": "Current vs. 24h Mean Moisture", "unit": "%", "min": -100.0, "max": 100.0, "step": "any", "required": True, "formula": "SM(t) - mean(SM[t-24h, t])"},
-    {"name": "sm_change_past_6h", "label": "Current vs. 6h Mean Moisture", "unit": "%", "min": -100.0, "max": 100.0, "step": "any", "required": True, "formula": "SM(t) - mean(SM[t-6h, t])"},
+    {"name": "sm_change_past_24h", "label": "Current vs. 24h Mean Moisture", "unit": "%", "min": -100.0, "max": 100.0, "step": "any", "required": True, "formula": "SM(t) - mean(SM[t-24h, t))"},
+    {"name": "sm_change_past_6h", "label": "Current vs. 6h Mean Moisture", "unit": "%", "min": -100.0, "max": 100.0, "step": "any", "required": True, "formula": "SM(t) - mean(SM[t-6h, t))"},
     {"name": "water_vol_past_24h", "label": "Past 24h Irrigation", "unit": "L", "min": 0.0, "max": 2000.0, "step": "any", "required": True, "formula": "sum(L[t-24h, t])"},
     {"name": "hours_since_last_irrigation", "label": "Hours Since Irrigation", "unit": "h", "min": 0.0, "max": 240.0, "step": "any", "required": True, "formula": "min(240, t - t_last_irrig)"},
     {"name": "weather_temp", "label": "Air Temperature", "unit": "°C", "min": -20.0, "max": 60.0, "step": "any", "required": True, "formula": "ERA5 T2m(t)"},
     {"name": "weather_radiation", "label": "Solar Radiation", "unit": "W/m²", "min": 0.0, "max": 1500.0, "step": "any", "required": True, "formula": "ERA5 direct_radiation(t)"},
     {"name": "ec", "label": "Soil EC (Optional)", "unit": "µS/cm", "min": 0.0, "max": 1000.0, "step": "any", "required": False, "formula": "EC(t)"},
-    {"name": "madp", "label": "MADP Trigger Threshold", "unit": "%", "min": 0.0, "max": 100.0, "step": "any", "required": True, "formula": "Sector MADP (%)"},
-    {"name": "flow_rate", "label": "Emitter Flow Rate", "unit": "L/min", "min": 0.01, "max": 20.0, "step": "any", "required": True, "formula": "Sector nominal flow (L/min)"},
 ]
 
 REFERENCE_32_REPORT_JSON = ML_REPORTS_DIR / "reference_32_features_summary.json"
+REFERENCE_10_REPORT_JSON = ML_REPORTS_DIR / "reference_10_features_summary.json"
 
 # Reference pipeline cleaning parameters (aligned with 03_code/config.py)
 SAMPLING_INTERVAL = "10min"

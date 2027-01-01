@@ -9,7 +9,7 @@
     <p class="text-muted small mb-0">Separate decision workflows for Italian sensor forecasting and Moroccan weather-based planning.</p>
 </div>
 
-<!-- Hidden POST form for Area A + Area C 10-feature inputs (server validates physics & bounds cleanly) -->
+<!-- Hidden POST form for Area A + Area C 8-feature ML inputs (server validates physics & bounds cleanly) -->
 <form id="mlForecastForm" method="post" action="{% url 'irrigation:index' %}" novalidate>
     {% csrf_token %}
     <input type="hidden" name="form_type" value="ml_forecast">
@@ -26,7 +26,7 @@
     <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-3">
         <div>
             <h2 class="h5 fw-bold mb-0">A. ML Soil Moisture Forecast</h2>
-            <span class="text-muted small">24-hour prediction from 10 sensor &amp; weather inputs</span>
+            <span class="text-muted small">24-hour prediction from 8 sensor &amp; weather inputs (Phase A Ridge; agronomic MADP applied post-prediction)</span>
         </div>
         <span class="badge tag-italy align-self-start align-self-sm-center">Arnesano, Italy (Experimental)</span>
     </div>
@@ -38,7 +38,7 @@
             Mendeley raw/preprocessed CSVs are not present locally (excluded from Git). Sector summaries use static reference metadata without fabricated statistics.
         {% endif %}
         {% if not historical_dataset_available %}
-            Historical observation replay (<code>ml/processed/clean_zones_1_2_4_5.csv</code>) is unavailable, and no synthetic telemetry values are generated. Enter all required 10 inputs manually below or run <code>python manage.py train_models</code> with Mendeley data present.
+            Historical observation replay (<code>ml/processed/clean_zones_1_2_4_5.csv</code>) is unavailable, and no synthetic telemetry values are generated. Enter all required 8 ML inputs manually below or run <code>python manage.py train_models</code> with Mendeley data present.
         {% endif %}
     </div>
     {% endif %}
@@ -68,7 +68,7 @@
                             </option>
                         {% endfor %}
                     {% else %}
-                        <option value="">No local historical CSV — enter 10 inputs manually below</option>
+                        <option value="">No local historical CSV — enter 8 ML inputs manually below</option>
                     {% endif %}
                 </select>
             </form>
@@ -172,7 +172,7 @@
                 </div>
             </div>
             <div class="col-4">
-                <div class="text-muted small">MADP Threshold</div>
+                <div class="text-muted small">MADP Threshold <span class="text-muted" style="font-size: 0.72rem;">(Decision rule only)</span></div>
                 <div class="decision-metric-val">{{ ml_prediction.madp_threshold|floatformat:0 }}%</div>
             </div>
         </div>
@@ -272,7 +272,7 @@
         <div class="accordion-item mb-2">
             <h3 class="accordion-header">
                 <button class="accordion-button {% if not expand_inputs_accordion %}collapsed{% endif %}" type="button" data-bs-toggle="collapse" data-bs-target="#collapseInputs" aria-expanded="{% if expand_inputs_accordion %}true{% else %}false{% endif %}">
-                    Advanced: Model Selection &amp; 10 Exact Input Features
+                    Advanced: Model Selection &amp; 8 Exact ML Input Features
                 </button>
             </h3>
             <div id="collapseInputs" class="accordion-collapse collapse {% if expand_inputs_accordion %}show{% endif %}">
@@ -284,11 +284,11 @@
                     {% endif %}
                     <div class="row g-2 align-items-end mb-3">
                         <div class="col-sm-8">
-                            <label class="form-label small text-muted mb-1">ML Model (Trained on Italy Data)</label>
+                            <label class="form-label small text-muted mb-1">ML Model (Trained on Italy Phase A 8 Features)</label>
                             <select name="model_key" form="mlForecastForm" class="form-select form-select-sm">
                                 {% for m in available_models %}
                                     <option value="{{ m.model_key }}" {% if m.model_key == selected_model_key %}selected{% endif %}>
-                                        {{ m.display_name }} (Test RMSE {{ m.test_metrics.rmse }}%)
+                                        {{ m.display_name }} — Test RMSE {{ m.test_metrics.rmse }}% {% if m.is_best_model %}[Validated Production 8f]{% else %}[Comparative]{% endif %}
                                     </option>
                                 {% endfor %}
                             </select>
@@ -318,6 +318,9 @@
                             >
                         </div>
                         {% endfor %}
+                    </div>
+                    <div class="small text-muted mt-2">
+                        Static sector proxies (<code>madp</code> and <code>flow_rate</code>) are excluded from the 8-feature ML model via Phase A ablation; <code>MADP</code> ({{ selected_sector.madp }}%) is used strictly post-prediction for irrigation triggering.
                     </div>
                     {% if ml_prediction and ml_prediction.actual_moisture_24h != None %}
                     <div class="small text-muted mt-3">
@@ -409,9 +412,9 @@
             <div id="collapseLimits" class="accordion-collapse collapse">
                 <div class="accordion-body small text-muted">
                     <ul class="mb-0 ps-3">
-                        <li><strong>No Geographical Cross-Validation:</strong> The ML soil-moisture model was trained on Arnesano, Italy probe data and is not validated for Moroccan soils.</li>
-                        <li><strong>Decision Logic Band:</strong> Statuses use the dataset's 0–100% MADP scale with a [-1%, +3%) watch band derived from the ~1.0% test RMSE.</li>
-                        <li><strong>Weather-Only Morocco Planning:</strong> NASA POWER provides satellite meteorology only; FAO-56 outputs are planning estimates rather than sensor-validated field decisions.</li>
+                        <li><strong>No Geographical Cross-Validation:</strong> The Phase A Ridge 8-feature soil-moisture model was trained on Arnesano, Italy probe data and is not validated for Moroccan soils.</li>
+                        <li><strong>Separated Agronomic MADP &amp; Decision Band:</strong> ML moisture prediction uses 8 retrospective sensor/weather inputs (excluding static <code>MADP</code> and <code>flow_rate</code>); the sector MADP threshold ([-1%, +3%) watch band from ~1.0% test RMSE) is applied strictly post-prediction.</li>
+                        <li><strong>Weather-Only Morocco Planning:</strong> NASA POWER provides satellite meteorology only; FAO-56 outputs are climate-based planning estimates rather than sensor-validated field decisions.</li>
                     </ul>
                 </div>
             </div>

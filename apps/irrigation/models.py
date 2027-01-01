@@ -4,7 +4,7 @@ from django.db import models
 
 
 class ItalianForecastLog(models.Model):
-    """Stores executed 32-feature ML soil moisture forecasts (Arnesano, Italy)."""
+    """Stores executed Phase A 8-feature ML soil moisture forecasts (Arnesano, Italy)."""
 
     sector = models.PositiveSmallIntegerField()
     crop = models.CharField(max_length=100)

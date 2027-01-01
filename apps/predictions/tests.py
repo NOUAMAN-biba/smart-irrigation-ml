@@ -1,4 +1,4 @@
-"""Tests for strict 10-feature inference, leakage checks, ET0, and evaluation metrics."""
+"""Tests for Phase A 8-feature inference, MADP separation, leakage checks, ET0, and evaluation metrics."""
 
 import tempfile
 import unittest
@@ -105,9 +105,15 @@ class MLScaffoldingAndPhase2Tests(TestCase):
     def test_trained_artifacts_loso_confusion_matrix_and_replay_inference(self):
         summary = get_training_summary()
         self.assertIsNotNone(summary)
-        self.assertEqual(summary["dataset_summary"]["total_clean_rows"], 35214)
-        self.assertEqual(summary["dataset_summary"]["feature_count"], 10)
+        self.assertEqual(summary["pipeline_version"], "phase_a_ridge_8f")
+        self.assertEqual(summary["dataset_summary"]["total_clean_rows"], 32238)
+        self.assertEqual(summary["dataset_summary"]["train_rows"], 13429)
+        self.assertEqual(summary["dataset_summary"]["val_rows"], 3186)
+        self.assertEqual(summary["dataset_summary"]["test_rows"], 4431)
+        self.assertEqual(summary["dataset_summary"]["feature_count"], 8)
+        self.assertEqual(summary["best_model_key"], "ridge_regression")
         self.assertIsNotNone(summary.get("reference_32_features"))
+        self.assertIsNotNone(summary.get("reference_10_features"))
         self.assertIn("loso_validation", summary)
         self.assertEqual(len(summary["loso_validation"]), 4)
 
@@ -115,29 +121,41 @@ class MLScaffoldingAndPhase2Tests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(ModelExperiment.objects.filter(status="evaluated").count(), 4)
         best = ModelExperiment.objects.get(is_best_model=True)
-        self.assertEqual(best.model_key, summary["best_model_key"])
+        self.assertEqual(best.model_key, "ridge_regression")
         self.assertFalse(best.validated_for_morocco)
+        self.assertAlmostEqual(best.rmse, 1.019, places=3)
+        self.assertAlmostEqual(best.mae, 0.544, places=3)
+        self.assertAlmostEqual(best.delta_r2, 0.9298, places=4)
+        self.assertAlmostEqual(best.persistence_skill_pct, 73.5, places=1)
         self.assertIsNotNone(best.train_rmse)
         self.assertIsNotNone(best.alert_specificity)
         self.assertIsNotNone(best.alert_balanced_accuracy)
         self.assertIsNotNone(best.alert_pr_auc)
         self.assertIn("tp", best.confusion_matrix)
-        self.assertGreater(best.persistence_skill_pct, 50.0)
         self.assertIn("tuned_params", summary["loso_validation"][0])
+
+        loso_by_sector = {r["held_out_sector"]: r["metrics"] for r in summary["loso_validation"]}
+        self.assertAlmostEqual(loso_by_sector[1]["rmse"], 0.902, places=3)
+        self.assertAlmostEqual(loso_by_sector[2]["rmse"], 0.481, places=3)
+        self.assertAlmostEqual(loso_by_sector[4]["rmse"], 2.100, places=3)
+        self.assertAlmostEqual(loso_by_sector[4]["r2"], 0.3412, places=4)
+        self.assertAlmostEqual(loso_by_sector[5]["rmse"], 2.141, places=3)
+        self.assertAlmostEqual(loso_by_sector[5]["r2"], 0.2956, places=4)
 
         samples = get_historical_test_samples(sector=1, limit=10)
         self.assertTrue(len(samples) > 0)
         statuses = set()
         for s in samples:
             feat_dict, actual_24h = load_historical_feature_row(1, s["ts"])
-            self.assertEqual(len(feat_dict), 10)
+            self.assertEqual(len(feat_dict), 8)
             pred = predict_24h_moisture(
                 sector=1,
                 inputs=feat_dict,
                 actual_moisture_24h=actual_24h,
                 source_timestamp=s["ts"],
             )
-            self.assertEqual(pred["feature_count"], 10)
+            self.assertEqual(pred["feature_count"], 8)
+            self.assertEqual(pred["model_key"], "ridge_regression")
             self.assertIn(pred["decision_status"], {"IRRIGATE", "MONITOR", "DO NOT IRRIGATE"})
             statuses.add(pred["decision_status"])
             self.assertGreaterEqual(pred["predicted_moisture_24h"], 0.0)
@@ -231,13 +249,16 @@ class MLScaffoldingAndPhase2Tests(TestCase):
         self.assertNotAlmostEqual(float(row_300["target_mean_24h"]), float(np.mean(sm[300:444])), places=3)
 
     def test_feature_specs_and_ablation_feature_subsets(self):
-        self.assertEqual(len(ml_cfg.MODEL_FEATURES), 10)
+        self.assertEqual(len(ml_cfg.MODEL_FEATURES), 8)
+        self.assertEqual(len(ml_cfg.LEGACY_10_FEATURES), 10)
+        self.assertNotIn("madp", ml_cfg.MODEL_FEATURES)
+        self.assertNotIn("flow_rate", ml_cfg.MODEL_FEATURES)
         specs_by_name = {s["name"]: s for s in ml_cfg.MODEL_FEATURE_SPECS}
         self.assertNotIn("Trend", specs_by_name["sm_change_past_24h"]["label"])
         self.assertNotIn("Trend", specs_by_name["sm_change_past_6h"]["label"])
         self.assertIn("formula", specs_by_name["sm_change_past_24h"])
 
-        subset_8f = [f for f in ml_cfg.MODEL_FEATURES if f not in ("madp", "flow_rate")]
+        subset_8f = list(ml_cfg.MODEL_FEATURES)
         self.assertEqual(len(subset_8f), 8)
         rng = np.random.default_rng(42)
         X_dummy = pd.DataFrame(rng.normal(size=(40, 8)), columns=subset_8f)
@@ -298,7 +319,7 @@ class MLScaffoldingAndPhase2Tests(TestCase):
         self.assertAlmostEqual(float(row_160["hours_since_last_irrigation"]), (160 - 151) * 10.0 / 60.0, places=5)
 
     def test_ood_normal_boundary_extreme_categories_and_missing(self):
-        normal_inputs = {
+        normal_8f = {
             "soil_moisture": 48.0,
             "sm_change_past_24h": 1.5,
             "sm_change_past_6h": 0.5,
@@ -307,13 +328,11 @@ class MLScaffoldingAndPhase2Tests(TestCase):
             "weather_temp": 26.5,
             "weather_radiation": 320.0,
             "ec": 210.0,
-            "madp": 40.0,
-            "flow_rate": 1.1,
         }
 
-        # 1. Normal in-distribution inputs (Arnesano ERA5 + Zone 1)
+        # 1. Normal in-distribution inputs (Arnesano ERA5 + Zone 1) under active Phase A 8f reference
         res_ok = assess_ood(
-            normal_inputs,
+            normal_8f,
             sector=1,
             soil_model="TOMATO_SOIL",
             weather_source="open_meteo_era5",
@@ -322,15 +341,24 @@ class MLScaffoldingAndPhase2Tests(TestCase):
         self.assertEqual(res_ok["ood_status"], "in_distribution")
         self.assertEqual(res_ok["ood_warnings"], [])
 
-        # 2. Boundary / tail quantile & cross-sector parameter mismatch
-        tail_inputs = dict(normal_inputs, soil_moisture=15.0, madp=80.0)
-        res_tail = assess_ood(tail_inputs, sector=1)
+        # 2. Boundary / tail quantile check on 8f + explicit legacy 10f cross-sector mismatch check
+        tail_8f = dict(normal_8f, soil_moisture=15.0)
+        res_tail = assess_ood(tail_8f, sector=1)
         self.assertEqual(res_tail["ood_status"], "near_boundary")
         self.assertTrue(any("sparse training tail" in w for w in res_tail["ood_warnings"]))
-        self.assertTrue(any("differs from Zone 1" in w for w in res_tail["ood_warnings"]))
 
-        # 3. Extreme values outside training envelope [min, max]
-        extreme_inputs = dict(normal_inputs, weather_temp=45.5, weather_radiation=950.0, soil_moisture=3.0)
+        legacy_tail = dict(normal_8f, soil_moisture=15.0, madp=80.0, flow_rate=1.1)
+        res_legacy_tail = assess_ood(
+            legacy_tail,
+            sector=1,
+            expected_features=ml_cfg.LEGACY_10_FEATURES,
+            reference=BASELINE_TRAIN_OOD_REFERENCE,
+        )
+        self.assertEqual(res_legacy_tail["ood_status"], "near_boundary")
+        self.assertTrue(any("differs from Zone 1" in w for w in res_legacy_tail["ood_warnings"]))
+
+        # 3. Extreme values outside Phase A training envelope [min, max]
+        extreme_inputs = dict(normal_8f, weather_temp=45.5, weather_radiation=950.0, soil_moisture=3.0)
         res_ext = assess_ood(extreme_inputs, sector=1)
         self.assertEqual(res_ext["ood_status"], "out_of_distribution")
         self.assertTrue(any("weather_temp" in w and "outside the training range" in w for w in res_ext["ood_warnings"]))
@@ -338,13 +366,15 @@ class MLScaffoldingAndPhase2Tests(TestCase):
         self.assertTrue(any("soil_moisture" in w and "outside the training range" in w for w in res_ext["ood_warnings"]))
 
         # 4. Unknown discrete categories & domain/source mismatch
-        unknown_cat_inputs = dict(normal_inputs, madp=55.0, flow_rate=2.5)
+        unknown_cat_inputs = dict(normal_8f, madp=55.0, flow_rate=2.5)
         res_cat = assess_ood(
             unknown_cat_inputs,
             sector=3,
             soil_model="TOMATO_POT",
             weather_source="nasa_power",
             region="Marrakech, Morocco",
+            expected_features=ml_cfg.LEGACY_10_FEATURES,
+            reference=BASELINE_TRAIN_OOD_REFERENCE,
         )
         self.assertEqual(res_cat["ood_status"], "out_of_distribution")
         joined = " | ".join(res_cat["ood_warnings"])
@@ -355,14 +385,14 @@ class MLScaffoldingAndPhase2Tests(TestCase):
         self.assertIn("nasa_power", joined)
         self.assertIn("Marrakech, Morocco", joined)
 
-        # 5a. Missing optional EC -> near_boundary with median imputation notice
-        missing_ec = dict(normal_inputs, ec="")
+        # 5a. Missing optional EC -> near_boundary with Phase A median imputation notice (194.0)
+        missing_ec = dict(normal_8f, ec="")
         res_ec = assess_ood(missing_ec, sector=1)
         self.assertEqual(res_ec["ood_status"], "near_boundary")
-        self.assertTrue(any("ec" in w and "197.0" in w for w in res_ec["ood_warnings"]))
+        self.assertTrue(any("ec" in w and "194.0" in w for w in res_ec["ood_warnings"]))
 
         # 5b. Missing required feature -> out_of_distribution
-        missing_req = dict(normal_inputs)
+        missing_req = dict(normal_8f)
         missing_req.pop("weather_temp")
         res_req = assess_ood(missing_req, sector=1)
         self.assertEqual(res_req["ood_status"], "out_of_distribution")
@@ -383,7 +413,7 @@ class MLScaffoldingAndPhase2Tests(TestCase):
             "madp": [40.0, 40.0, 70.0, 70.0],
             "flow_rate": [1.1, 1.1, 0.4, 0.4],
         })
-        ref = compute_training_ood_reference(train_df)
+        ref = compute_training_ood_reference(train_df, feature_columns=ml_cfg.LEGACY_10_FEATURES)
         self.assertEqual(ref["continuous"]["weather_temp"]["max"], 32.0)
         self.assertEqual(ref["discrete"]["madp"], (40.0, 70.0))
         self.assertEqual(ref["discrete"]["flow_rate"], (0.4, 1.1))
@@ -391,11 +421,11 @@ class MLScaffoldingAndPhase2Tests(TestCase):
 
         if ml_cfg.CLEAN_TRAINING_CSV.exists():
             full_df = pd.read_csv(ml_cfg.CLEAN_TRAINING_CSV)
-            b_tr, _, _ = fixed_window_chronological_split(full_df)
-            ref_base = compute_training_ood_reference(b_tr)
-            self.assertEqual(ref_base["continuous"]["weather_temp"]["max"], BASELINE_TRAIN_OOD_REFERENCE["continuous"]["weather_temp"]["max"])
-            self.assertEqual(ref_base["continuous"]["ec"]["min"], BASELINE_TRAIN_OOD_REFERENCE["continuous"]["ec"]["min"])
-            self.assertEqual(ref_base["discrete"]["madp"], BASELINE_TRAIN_OOD_REFERENCE["discrete"]["madp"])
+            p_tr, _, _ = fixed_window_chronological_split(full_df)
+            ref_phase_a = compute_training_ood_reference(p_tr, feature_columns=ml_cfg.LEGACY_10_FEATURES)
+            self.assertEqual(ref_phase_a["continuous"]["weather_temp"]["max"], PHASE_A_TRAIN_OOD_REFERENCE["continuous"]["weather_temp"]["max"])
+            self.assertEqual(ref_phase_a["continuous"]["ec"]["min"], PHASE_A_TRAIN_OOD_REFERENCE["continuous"]["ec"]["min"])
+            self.assertEqual(ref_phase_a["discrete"]["madp"], PHASE_A_TRAIN_OOD_REFERENCE["discrete"]["madp"])
 
     @unittest.skipUnless(ml_cfg.TRAINING_REPORT_JSON.exists(), "Requires trained artifacts")
     def test_predict_24h_moisture_preserves_django_contract_and_exposes_ood(self):
@@ -408,8 +438,6 @@ class MLScaffoldingAndPhase2Tests(TestCase):
             "weather_temp": 26.5,
             "weather_radiation": 320.0,
             "ec": 210.0,
-            "madp": 40.0,
-            "flow_rate": 1.1,
         }
         res = predict_24h_moisture(sector=1, inputs=normal_inputs)
 
@@ -422,20 +450,30 @@ class MLScaffoldingAndPhase2Tests(TestCase):
             "action_label", "explanation", "origin_note",
         }
         self.assertTrue(expected_existing_keys.issubset(res.keys()))
-        self.assertEqual(res["feature_count"], 10)
+        self.assertEqual(res["model_key"], "ridge_regression")
+        self.assertEqual(res["feature_count"], 8)
+        self.assertEqual(res["madp_threshold"], 40.0)
         self.assertEqual(res["ood_status"], "in_distribution")
         self.assertEqual(res["ood_warnings"], [])
 
-        # Missing optional EC preserves forecast and emits near_boundary OOD warning
+        # Agronomic MADP separation: changing madp_threshold alters decision only, never ML forecast
+        res_low_madp = predict_24h_moisture(sector=1, inputs=normal_inputs, madp_threshold=20.0)
+        res_high_madp = predict_24h_moisture(sector=1, inputs=normal_inputs, madp_threshold=85.0)
+        self.assertEqual(res_low_madp["predicted_moisture_24h"], res["predicted_moisture_24h"])
+        self.assertEqual(res_high_madp["predicted_moisture_24h"], res["predicted_moisture_24h"])
+        self.assertEqual(res_low_madp["decision_status"], "DO NOT IRRIGATE")
+        self.assertEqual(res_high_madp["decision_status"], "IRRIGATE")
+
+        # Missing optional EC preserves forecast and emits near_boundary Phase A OOD warning (194.0)
         res_nan_ec = predict_24h_moisture(sector=1, inputs=dict(normal_inputs, ec=""))
         self.assertEqual(res_nan_ec["ood_status"], "near_boundary")
-        self.assertTrue(len(res_nan_ec["ood_warnings"]) >= 1)
+        self.assertTrue(any("194.0" in w for w in res_nan_ec["ood_warnings"]))
 
-        # Extreme temperature & unseen MADP trigger out_of_distribution
-        res_ood = predict_24h_moisture(sector=1, inputs=dict(normal_inputs, weather_temp=45.0, madp=55.0))
+        # Extreme temperature & moisture trigger out_of_distribution
+        res_ood = predict_24h_moisture(sector=1, inputs=dict(normal_inputs, weather_temp=45.0, soil_moisture=3.0))
         self.assertEqual(res_ood["ood_status"], "out_of_distribution")
         self.assertTrue(any("weather_temp" in w for w in res_ood["ood_warnings"]))
-        self.assertTrue(any("madp" in w for w in res_ood["ood_warnings"]))
+        self.assertTrue(any("soil_moisture" in w for w in res_ood["ood_warnings"]))
 
     def test_strict_boolean_rejection_m1(self):
         normal_inputs = {
@@ -447,8 +485,6 @@ class MLScaffoldingAndPhase2Tests(TestCase):
             "weather_temp": 26.5,
             "weather_radiation": 320.0,
             "ec": 210.0,
-            "madp": 40.0,
-            "flow_rate": 1.1,
         }
         # Boolean sector values must be rejected explicitly (bool subclasses int in Python)
         for bad_sector in (True, False, np.bool_(True), np.bool_(False)):
@@ -460,8 +496,8 @@ class MLScaffoldingAndPhase2Tests(TestCase):
                 with self.assertRaises(ValueError):
                     predict_24h_moisture(sector=bad_sector, inputs=normal_inputs)
 
-        # Boolean numeric feature values (including optional ec and discrete/continuous features)
-        for feat in ("soil_moisture", "weather_temp", "ec", "madp", "flow_rate"):
+        # Boolean numeric feature values on active 8f features + explicit legacy 10f checks
+        for feat in ml_cfg.MODEL_FEATURES:
             for bool_val in (True, False, np.bool_(True), np.bool_(False)):
                 bad_inputs = dict(normal_inputs, **{feat: bool_val})
                 res = assess_ood(bad_inputs, sector=1)
@@ -474,6 +510,19 @@ class MLScaffoldingAndPhase2Tests(TestCase):
                     with self.assertRaises(ValueError):
                         predict_24h_moisture(sector=1, inputs=bad_inputs)
 
+        # Boolean agronomic MADP override must also be rejected
+        if ml_cfg.TRAINING_REPORT_JSON.exists():
+            with self.assertRaises(ValueError):
+                predict_24h_moisture(sector=1, inputs=normal_inputs, madp_threshold=True)
+
+        # Explicit legacy 10f discrete features also reject booleans
+        legacy_inputs = dict(normal_inputs, madp=40.0, flow_rate=1.1)
+        for feat in ("madp", "flow_rate"):
+            bad_leg = dict(legacy_inputs, **{feat: True})
+            res = assess_ood(bad_leg, sector=1, expected_features=ml_cfg.LEGACY_10_FEATURES, reference=BASELINE_TRAIN_OOD_REFERENCE)
+            self.assertEqual(res["ood_status"], "out_of_distribution")
+            self.assertEqual({d["code"] for d in res["ood_details"] if d["feature"] == feat}, {"non_numeric_bool"})
+
     def test_phase_a_ood_reference_constants_m2(self):
         self.assertEqual(PHASE_A_TRAIN_OOD_REFERENCE["ec_train_median"], 194.0)
         self.assertEqual(PHASE_A_TRAIN_OOD_REFERENCE["known_sectors"], (1, 2, 4, 5))
@@ -484,10 +533,11 @@ class MLScaffoldingAndPhase2Tests(TestCase):
         phase_a_df = build_clean_training_dataset(write_csv=False)
         a_tr, _, _ = fixed_window_chronological_split(phase_a_df)
         computed = compute_training_ood_reference(a_tr)
+        computed_with_static = compute_training_ood_reference(a_tr, feature_columns=ml_cfg.LEGACY_10_FEATURES)
 
         self.assertEqual(computed["known_sectors"], PHASE_A_TRAIN_OOD_REFERENCE["known_sectors"])
         self.assertEqual(computed["ec_train_median"], PHASE_A_TRAIN_OOD_REFERENCE["ec_train_median"])
-        self.assertEqual(computed["discrete"], PHASE_A_TRAIN_OOD_REFERENCE["discrete"])
+        self.assertEqual(computed_with_static["discrete"], PHASE_A_TRAIN_OOD_REFERENCE["discrete"])
         self.assertEqual(computed["sectors"], PHASE_A_TRAIN_OOD_REFERENCE["sectors"])
         self.assertEqual(set(computed["continuous"].keys()), set(PHASE_A_TRAIN_OOD_REFERENCE["continuous"].keys()))
         for feat, stats in computed["continuous"].items():
@@ -511,8 +561,6 @@ class MLScaffoldingAndPhase2Tests(TestCase):
             "weather_temp": 26.5,
             "weather_radiation": 320.0,
             "ec": 210.0,
-            "madp": 40.0,
-            "flow_rate": 1.1,
         }
 
         # M3: numpy NaN floats, whitespace strings, and "NaN"/"nan" on optional ec must impute cleanly
@@ -548,7 +596,7 @@ class MLScaffoldingAndPhase2Tests(TestCase):
             if ml_cfg.TRAINING_REPORT_JSON.exists():
                 pred = predict_24h_moisture(sector=1, inputs=inputs_ec)
                 self.assertEqual(pred["ood_status"], "near_boundary")
-                self.assertTrue(any("ec" in w and "197.0" in w for w in pred["ood_warnings"]))
+                self.assertTrue(any("ec" in w and "194.0" in w for w in pred["ood_warnings"]))
 
         # M3: true infinities must NOT be treated as missing/imputable, even for optional ec
         inf_variants = [

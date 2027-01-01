@@ -28,7 +28,7 @@
             <ul class="list-unstyled small text-muted mb-0">
                 <li><strong>Location:</strong> 40.35°N, 18.08°E &middot; 5 experimental sectors (tomato, zucchini, blueberry)</li>
                 <li><strong>Period:</strong> Feb 2025 – Sep 2025 (10-min grid)</li>
-                <li><strong>Size:</strong> 35,214 clean training rows (Zones 1, 2, 4, 5) &middot; 789 valve events</li>
+                <li><strong>Size:</strong> {% if training_summary %}{{ training_summary.dataset_summary.total_clean_rows|intcomma }}{% else %}32,238{% endif %} Phase A clean training rows (Zones 1, 2, 4, 5 &middot; 8 ML features; down from 47,068 raw preprocessed source rows / 35,214 legacy baseline) &middot; 789 valve events</li>
                 <li><strong>Main Variables:</strong> Soil moisture, EC, pH, ERA5 weather, applied water (L)</li>
             </ul>
         </div>
@@ -80,7 +80,7 @@
     <h2 class="h6 fw-semibold mb-2">Key Data Quality &amp; Scientific Limitations</h2>
     <ul class="small text-muted mb-0 ps-3">
         <li><strong>Geographical Separation:</strong> Arnesano (Italy) soil models are not validated for Marrakech (Morocco), which is hotter, drier (42.5% vs 65.0% RH), and has zero soil moisture measurements in NASA POWER.</li>
-        <li><strong>Published Preprocessed Fixes:</strong> Rebuilding from <code>merged/</code> fixed EC/pH overflow codes (-32256, 76.76), Zone 5 flow rate (0.4 vs 1.1 L/min), and irregular 144-row horizons, while excluding sparse Zone 3.</li>
+        <li><strong>Phase A Clean Rebuild:</strong> Rebuilding from <code>merged/</code> fixes EC/pH overflow codes (-32256, 76.76), Zone 5 flow rate (0.4 vs 1.1 L/min), strict <code>(t, t+24h]</code> future target exclusion, and minimum 50% rolling history coverage (<code>32,238</code> clean rows), while excluding sparse Zone 3.</li>
     </ul>
 </div>
 

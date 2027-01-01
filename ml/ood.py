@@ -248,7 +248,7 @@ def assess_ood(
     Returns ``ood_status`` in ``{"in_distribution", "near_boundary", "out_of_distribution"}``,
     ``ood_warnings`` (list of readable alert strings), and structured ``ood_details``.
     """
-    ref = reference or BASELINE_TRAIN_OOD_REFERENCE
+    ref = reference or PHASE_A_TRAIN_OOD_REFERENCE
     cols = list(expected_features or cfg.MODEL_FEATURES)
     issues: list[dict[str, Any]] = []
 

@@ -33,28 +33,29 @@ ABLATION_REPORT_JSON = cfg.ML_REPORTS_DIR / "ablation_and_validation.json"
 ABLATION_CONFIGS: dict[str, dict[str, Any]] = {
     "full_10f": {
         "label": "Full 10 Features (with MADP + flow_rate)",
-        "features": list(cfg.MODEL_FEATURES),
+        "features": list(cfg.LEGACY_10_FEATURES),
     },
     "no_madp": {
         "label": "9 Features (without MADP)",
-        "features": [f for f in cfg.MODEL_FEATURES if f != "madp"],
+        "features": [f for f in cfg.LEGACY_10_FEATURES if f != "madp"],
     },
     "no_flow_rate": {
         "label": "9 Features (without flow_rate)",
-        "features": [f for f in cfg.MODEL_FEATURES if f != "flow_rate"],
+        "features": [f for f in cfg.LEGACY_10_FEATURES if f != "flow_rate"],
     },
     "no_madp_no_flow_rate": {
         "label": "8 Features (without MADP or flow_rate)",
-        "features": [f for f in cfg.MODEL_FEATURES if f not in ("madp", "flow_rate")],
+        "features": [f for f in cfg.LEGACY_10_FEATURES if f not in ("madp", "flow_rate")],
     },
 }
 
 
 def _load_baseline_reference_params() -> dict[str, dict[str, Any]]:
-    """Read baseline hyperparameters from training_summary.json (read-only)."""
-    if not cfg.TRAINING_REPORT_JSON.exists():
+    """Read baseline hyperparameters from reference_10_features_summary.json or training_summary.json (read-only)."""
+    report_path = cfg.REFERENCE_10_REPORT_JSON if cfg.REFERENCE_10_REPORT_JSON.exists() else cfg.TRAINING_REPORT_JSON
+    if not report_path.exists():
         return {k: dict(spec.default_hyperparameters) for k, spec in MODEL_REGISTRY.items()}
-    with cfg.TRAINING_REPORT_JSON.open("r", encoding="utf-8") as handle:
+    with report_path.open("r", encoding="utf-8") as handle:
         summary = json.load(handle)
     return {
         m["model_key"]: dict(m["best_params"])
@@ -247,19 +248,19 @@ def run_ablation_and_validation_study(
     # 1. Before vs After Phase A preprocessing on identical temporal bounds (reused params)
     print("[ablation] 1/4 Evaluating baseline dataset on fixed temporal splits...", flush=True)
     baseline_eval = _evaluate_model_suite(
-        b_tr, b_va, b_te, baseline_df, cfg.MODEL_FEATURES, reused_params
+        b_tr, b_va, b_te, baseline_df, cfg.LEGACY_10_FEATURES, reused_params
     )
 
     print("[ablation] 2/4 Evaluating Phase A corrected dataset (reused params)...", flush=True)
     phase_a_reused_eval = _evaluate_model_suite(
-        a_tr, a_va, a_te, phase_a_df, cfg.MODEL_FEATURES, reused_params
+        a_tr, a_va, a_te, phase_a_df, cfg.LEGACY_10_FEATURES, reused_params
     )
 
     # 2. Hyperparameter tuning verification specifically on Phase A 10f
     print("[ablation] 3/4 Running TimeSeriesSplit hyperparameter tuning check on Phase A 10f...", flush=True)
-    tuned_10f_params = _tune_10f_hyperparameters(a_tr, cfg.MODEL_FEATURES, n_iter=8)
+    tuned_10f_params = _tune_10f_hyperparameters(a_tr, cfg.LEGACY_10_FEATURES, n_iter=8)
     phase_a_tuned_eval = _evaluate_model_suite(
-        a_tr, a_va, a_te, phase_a_df, cfg.MODEL_FEATURES, tuned_10f_params
+        a_tr, a_va, a_te, phase_a_df, cfg.LEGACY_10_FEATURES, tuned_10f_params
     )
 
     # 3. 4-way Ablation study on Phase A dataset (identical fixed splits)
